@@ -12,6 +12,7 @@ internal sealed class GamepadInput : IDisposable
     private const uint DisconnectedInterval = 750;
     private readonly nint _window;
     private readonly Action<GamepadGesture, GamepadButtons> _sample;
+    internal readonly GamepadMouse Mouse = new();
     private readonly RawGamepadInput? _raw;
     private readonly XInputSlot[] _slots = [new(), new(), new(), new()];
     private uint _interval;
@@ -38,8 +39,13 @@ internal sealed class GamepadInput : IDisposable
         Schedule(ConnectedInterval);
     }
 
-    internal void ReceiveRaw(nint input) => _raw?.Read(input, _sample);
-    internal void Forget(nint device) => _raw?.Forget(device);
+    internal void ReceiveRaw(nint input)
+    {
+        _raw?.Read(input, _sample, Mouse);
+        if (!_disposed && Mouse.Moving)
+            Schedule(ConnectedInterval);
+    }
+    internal void Forget(nint device) => _raw?.Forget(device, Mouse);
 
     internal void Poll()
     {
@@ -58,6 +64,7 @@ internal sealed class GamepadInput : IDisposable
                     slot.Connected = false;
                     slot.Buttons = GamepadButtons.None;
                     slot.Gesture.Synchronize(GamepadButtons.None);
+                    Mouse.Forget(slot.Pointer);
                 }
                 slot.RetryAt = now + retry;
                 continue;
@@ -72,9 +79,14 @@ internal sealed class GamepadInput : IDisposable
             else if (buttons != slot.Buttons)
                 _sample(slot.Gesture, buttons);
             slot.Buttons = buttons;
+            if (Mouse.Enabled)
+                Mouse.Sample(slot.Pointer, state.RightX / 32768.0, -state.RightY / 32768.0, buttons);
         }
         if (!_disposed)
-            Schedule(connected ? ConnectedInterval : _capturing ? CaptureInterval : DisconnectedInterval);
+        {
+            Mouse.Tick(now);
+            Schedule(connected || Mouse.Moving ? ConnectedInterval : _capturing ? CaptureInterval : DisconnectedInterval);
+        }
     }
 
     internal static GamepadButtons ReadXInputButtons(ushort bits, byte left, byte right, GamepadButtons previous)
@@ -108,6 +120,7 @@ internal sealed class GamepadInput : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Mouse.Configure(false, 0);
         if (_interval != 0)
             KillTimer(_window, Timer);
         if (_raw is not null)
@@ -117,6 +130,7 @@ internal sealed class GamepadInput : IDisposable
     private sealed class XInputSlot
     {
         internal readonly GamepadGesture Gesture = new();
+        internal readonly GamepadMouse.Source Pointer = new();
         internal bool Connected;
         internal long RetryAt;
         internal GamepadButtons Buttons;

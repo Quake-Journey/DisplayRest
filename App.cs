@@ -97,6 +97,7 @@ internal sealed class App
             _control = control;
             _control.ShortcutCaptured += (shortcut, id) => _window?.AcceptShortcut(shortcut, id);
             _control.CommandPressed += command => Execute(command, confirm: false);
+            _control.GamepadMouseChanged += () => _window?.RenderMouseMode();
             _control.BlackScreenDismissed += CloseBlackScreen;
             _control.DisplayChanged += off =>
             {
@@ -218,6 +219,11 @@ internal sealed class App
     {
         if (_exitRequested)
             return;
+        if (command.Target == CommandTarget.GamepadMouse)
+        {
+            _control.ToggleGamepadMouse();
+            return;
+        }
         if (command.Target == CommandTarget.BlackScreen ||
             (command.Target == CommandTarget.Preset && _settings.FindPreset(command.Preset)?.Actions == RestAction.BlackScreen))
         {
@@ -242,6 +248,8 @@ internal sealed class App
             CommandTarget.Sleep => new(RestAction.Sleep),
             CommandTarget.Hdr => new(RestAction.Hdr),
             CommandTarget.Gamepads => new(RestAction.Gamepads),
+            CommandTarget.SingleOutput when command.Screen != null => new(RestAction.SingleOutput, Screen: command.Screen),
+            CommandTarget.CycleOutput => new(RestAction.CycleOutput),
             CommandTarget.Preset when _settings.FindPreset(command.Preset) is { } preset => new(preset.Actions, preset.HdrMode),
             _ => null
         };
@@ -266,6 +274,11 @@ internal sealed class App
                 {
                     switch (action)
                     {
+                        case RestAction.SingleOutput:
+                        case RestAction.CycleOutput:
+                            DisplayOutput.Select(request.Screen);
+                            _control.WakeSelectedDisplay();
+                            break;
                         case RestAction.Gamepads: BluetoothGamepads.Disconnect(settings.GamepadTarget); break;
                         case RestAction.Hdr: HdrDisplays.Set(settings.HdrTarget, request.HdrMode); break;
                         case RestAction.BlackScreen: await ShowBlackScreenForPreset().ConfigureAwait(false); break;
@@ -299,6 +312,8 @@ internal sealed class App
         RestAction.Gamepads => "GamepadDisconnect",
         RestAction.Lock => "PresetLock",
         RestAction.BlackScreen => "BlackScreen",
+        RestAction.SingleOutput => "SingleOutput",
+        RestAction.CycleOutput => "CycleOutput",
         _ => "PresetDisplays"
     };
 

@@ -96,11 +96,14 @@ internal sealed record Shortcut(int Key, Modifiers Modifiers,
 [JsonConverter(typeof(JsonStringEnumConverter<LanguagePreference>))]
 internal enum LanguagePreference { System, Russian, English }
 
+internal sealed record ScreenBinding(string Key, string Name, Shortcut Shortcut);
+
 internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse = true, bool WakeByKeyboard = true,
     LanguagePreference Language = LanguagePreference.System, bool CloseToTray = true, bool StartInTray = false,
     bool AutoUpdate = false, Shortcut? SleepShortcut = null, Shortcut? HdrShortcut = null,
     Shortcut? GamepadShortcut = null, string? HdrTarget = null, ulong GamepadTarget = 0,
-    RestPreset[]? Presets = null, Shortcut? BlackScreenShortcut = null, int UpdateIntervalHours = 24)
+    RestPreset[]? Presets = null, Shortcut? BlackScreenShortcut = null, int UpdateIntervalHours = 24,
+    ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -115,7 +118,10 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
         var settings = JsonSerializer.Deserialize(File.ReadAllText(SettingsFile), SettingsJson.Default.UserSettings) ??
             throw new InvalidDataException("Файл параметров пуст.");
-        if (settings.Bindings().Any(binding => !binding.Key.IsValid) ||
+        if (settings.Screens.Any(s => s is null || string.IsNullOrWhiteSpace(s.Key) ||
+            string.IsNullOrWhiteSpace(s.Name) || s.Shortcut is not { IsValid: true }) ||
+            settings.Screens.Select(s => s.Key).Distinct(DisplayOutput.Keys).Count() != settings.Screens.Length ||
+            settings.Bindings().Any(binding => !binding.Key.IsValid) ||
             (settings.Shortcut is null && !settings.WakeByMouse && !settings.WakeByKeyboard))
             throw new InvalidDataException("В файле параметров указана недопустимая комбинация пробуждения.");
         if (settings.PresetList.Length > RestPreset.Limit ||
@@ -133,6 +139,19 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
     internal RestPreset? FindPreset(Guid id) => Array.Find(PresetList, preset => preset.Id == id);
 
+    [JsonIgnore]
+    internal ScreenBinding[] Screens => ScreenBindings ?? [];
+
+    internal ScreenBinding? FindScreen(string? key) => Array.Find(Screens, s => DisplayOutput.Keys.Equals(s.Key, key));
+
+    internal UserSettings SetScreenShortcut(string key, string name, Shortcut? shortcut)
+    {
+        var saved = Screens.Where(s => !DisplayOutput.Keys.Equals(s.Key, key)).ToList();
+        if (shortcut != null)
+            saved.Add(new(key, name, shortcut));
+        return this with { ScreenBindings = saved.ToArray() };
+    }
+
     internal Shortcut? ShortcutFor(CommandTarget target) => target switch
     {
         CommandTarget.Displays => Shortcut,
@@ -140,6 +159,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         CommandTarget.Hdr => HdrShortcut,
         CommandTarget.Gamepads => GamepadShortcut,
         CommandTarget.BlackScreen => BlackScreenShortcut,
+        CommandTarget.CycleOutput => CycleOutputShortcut,
+        CommandTarget.GamepadMouse => GamepadMouseShortcut,
         _ => null
     };
 
@@ -150,6 +171,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         CommandTarget.Hdr => this with { HdrShortcut = key },
         CommandTarget.Gamepads => this with { GamepadShortcut = key },
         CommandTarget.BlackScreen => this with { BlackScreenShortcut = key },
+        CommandTarget.CycleOutput => this with { CycleOutputShortcut = key },
+        CommandTarget.GamepadMouse => this with { GamepadMouseShortcut = key },
         _ => throw new ArgumentOutOfRangeException(nameof(target))
     };
 
@@ -160,6 +183,10 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         if (HdrShortcut is { } hdr) yield return (hdr, new(CommandTarget.Hdr));
         if (GamepadShortcut is { } gamepad) yield return (gamepad, new(CommandTarget.Gamepads));
         if (BlackScreenShortcut is { } black) yield return (black, new(CommandTarget.BlackScreen));
+        foreach (var screen in Screens)
+            yield return (screen.Shortcut, new(CommandTarget.SingleOutput, Screen: screen.Key));
+        if (CycleOutputShortcut is { } cycle) yield return (cycle, new(CommandTarget.CycleOutput));
+        if (GamepadMouseShortcut is { } mouse) yield return (mouse, new(CommandTarget.GamepadMouse));
         foreach (var preset in PresetList)
             if (preset?.Shortcut is { } key)
                 yield return (key, new(CommandTarget.Preset, preset.Id));

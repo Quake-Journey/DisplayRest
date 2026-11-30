@@ -4,11 +4,15 @@ using System.Collections.Generic;
 namespace DisplayRest;
 
 [Flags]
-internal enum RestAction { None = 0, Displays = 1, Sleep = 2, Hdr = 4, Gamepads = 8, Lock = 16, BlackScreen = 32 }
+internal enum RestAction
+{
+    None = 0, Displays = 1, Sleep = 2, Hdr = 4, Gamepads = 8, Lock = 16, BlackScreen = 32,
+    SingleOutput = 64, CycleOutput = 128
+}
 internal enum HdrMode { Toggle, On, Off }
-internal enum CommandTarget { Displays, Sleep, Hdr, Gamepads, Preset, BlackScreen }
+internal enum CommandTarget { Displays, Sleep, Hdr, Gamepads, Preset, BlackScreen, SingleOutput, CycleOutput, GamepadMouse }
 
-internal readonly record struct CommandId(CommandTarget Target, Guid Preset = default)
+internal readonly record struct CommandId(CommandTarget Target, Guid Preset = default, string? Screen = null)
 {
     internal string Label(UserSettings settings) => Target switch
     {
@@ -17,6 +21,9 @@ internal readonly record struct CommandId(CommandTarget Target, Guid Preset = de
         CommandTarget.Hdr => "HDR",
         CommandTarget.Gamepads => UiText.Get("GamepadDisconnect"),
         CommandTarget.BlackScreen => UiText.Get("BlackScreen"),
+        CommandTarget.SingleOutput => settings.FindScreen(Screen)?.Name ?? UiText.Get("SingleOutput"),
+        CommandTarget.CycleOutput => UiText.Get("CycleOutput"),
+        CommandTarget.GamepadMouse => UiText.Get("GamepadMouse"),
         _ => settings.FindPreset(Preset)?.Name ?? UiText.Get("TabPresets")
     };
 }
@@ -33,9 +40,9 @@ internal sealed record RestPreset(Guid Id, string Name, string Description, Rest
         Enum.IsDefined(HdrMode) && Shortcut is not { IsValid: false };
 }
 
-internal sealed record RestRequest(RestAction Actions, HdrMode HdrMode = HdrMode.Toggle)
+internal sealed record RestRequest(RestAction Actions, HdrMode HdrMode = HdrMode.Toggle, string? Screen = null)
 {
-    private static readonly RestAction[] Order = [RestAction.Gamepads, RestAction.Hdr, RestAction.BlackScreen, RestAction.Lock, RestAction.Displays, RestAction.Sleep];
+    private static readonly RestAction[] Order = [RestAction.SingleOutput, RestAction.CycleOutput, RestAction.Gamepads, RestAction.Hdr, RestAction.BlackScreen, RestAction.Lock, RestAction.Displays, RestAction.Sleep];
 
     internal IEnumerable<RestAction> Steps()
     {

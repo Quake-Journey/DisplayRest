@@ -27,7 +27,11 @@ internal sealed partial class MainWindow : IDisposable
         PresetLock, PresetHdrMode, PresetKey, PresetCapture, PresetClear, PresetSave, PresetHint,
         SettingsHeading = 250, SettingsExit, UpdateIntervalLabel, UpdateInterval, CheckUpdates, UpdateState,
         SaverHeading = 260, SaverTitle, SaverEnabled, SaverTimeLabel, SaverTime, SaverApply, SaverUnits,
-        BlackTitle, BlackRun, BlackHint, BlackKey, BlackCapture, BlackClear, PresetBlack
+        BlackTitle, BlackRun, BlackHint, BlackKey, BlackCapture, BlackClear, PresetBlack,
+        OpenOutput = 280, OutputHeading, BackToDisplays, OutputCount, OutputList, OutputRefresh,
+        SingleOutputTitle, SingleOutputRun, SingleOutputKey, SingleOutputCapture, SingleOutputClear,
+        MouseModeTitle, MouseModeToggle, MouseModeHint, MouseModeKey, MouseModeCapture, MouseModeClear,
+        CycleOutputTitle, CycleOutputRun, CycleOutputKey, CycleOutputCapture, CycleOutputClear
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -142,7 +146,8 @@ internal sealed partial class MainWindow : IDisposable
         Label(Control.Status, 23, 655, 606, 36, Muted, _small, wrap: true);
 
         _buildingPage = Page.Displays;
-        Label(Control.Heading, 22, 101, 608, 39, Ink, _heading);
+        Label(Control.Heading, 22, 101, 390, 39, Ink, _heading);
+        Button(Control.OpenOutput, 426, 102, 204);
         Label(Control.HotkeyTitle, 40, 159, 390, 22, Ink, _medium, Panel);
         Button(Control.ToggleDisplay, 447, 153, 163);
         AddShortcutRow(Control.Shortcut, Control.Capture, Control.Clear, 192);
@@ -162,6 +167,7 @@ internal sealed partial class MainWindow : IDisposable
         Label(Control.TimerUnits, 40, 460, 570, 17, Muted, _small, Panel);
         Label(Control.TimerStatus, 40, 478, 570, 30, Muted, _small, Panel, wrap: true);
         CreateHdrControls();
+        CreateOutputControls();
         CreateSaverControls();
         CreatePcControls();
         CreateGamepadControls();
@@ -225,13 +231,16 @@ internal sealed partial class MainWindow : IDisposable
                     RefreshPlan();
                 return 0;
             case 0x007E when _initialized: // WM_DISPLAYCHANGE
-                if (_page == Page.Displays)
+            case 0x0219 when _initialized && wParam == 7: // WM_DEVICECHANGE, DBT_DEVNODES_CHANGED
+                if (_page is Page.Displays or Page.Output)
                     SetTimer(window, 4, 300);
                 return 0;
             case TimerMessage when wParam == 4:
                 KillTimer(window, 4);
                 if (_page == Page.Displays)
                     RefreshHdr();
+                else if (_page == Page.Output)
+                    RefreshOutputs();
                 return 0;
             case ActivateMessage:
                 if (((uint)wParam & 0xFFFF) == 0)
@@ -338,6 +347,8 @@ internal sealed partial class MainWindow : IDisposable
             return;
         _capturing = false;
         _control.Capture(0);
+        if (_captureTarget != CommandTarget.Displays)
+            Text(Control.Status, "");
         RenderShortcut();
         RenderActionShortcuts();
     }

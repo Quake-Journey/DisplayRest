@@ -8,7 +8,7 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver }
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Output }
     private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
@@ -20,7 +20,7 @@ internal sealed partial class MainWindow
     private HdrDisplays.Monitor[] _monitors = [];
     private BluetoothGamepads.Controller[] _controllers = [];
 
-    private static Control TabControl(Page page) => Control.TabDisplays + (int)page;
+    private static Control TabControl(Page page) => Control.TabDisplays + (int)(page == Page.Output ? Page.Displays : page);
 
     private void CreateNavigation()
     {
@@ -59,6 +59,10 @@ internal sealed partial class MainWindow
         Button(Control.GamepadRun, 448, 223, 162);
         Label(Control.GamepadState, 40, 269, 570, 37, Muted, _small, Panel, wrap: true);
         AddShortcutRow(Control.GamepadKey, Control.GamepadCapture, Control.GamepadClear, 319);
+        Label(Control.MouseModeTitle, 40, 409, 385, 24, Ink, _medium, Panel);
+        Button(Control.MouseModeToggle, 447, 403, 163);
+        Label(Control.MouseModeHint, 40, 450, 570, 65, Muted, _normal, Panel, wrap: true);
+        AddShortcutRow(Control.MouseModeKey, Control.MouseModeCapture, Control.MouseModeClear, 522);
     }
 
     private void CreateSettingsControls()
@@ -127,7 +131,11 @@ internal sealed partial class MainWindow
                 ShortcutField(606);
                 break;
             case Page.Pc: Card(146, 369); ShortcutField(256); break;
-            case Page.Gamepads: Card(146, 378); ShortcutField(319); break;
+            case Page.Gamepads: Card(146, 378); ShortcutField(319); Card(389, 581); ShortcutField(522); break;
+            case Page.Output:
+                Card(146, 357); Card(371, 498); Card(517, 646);
+                ShortcutField(440); ShortcutField(590);
+                break;
             case Page.Presets: Card(146, 643); ShortcutField(516); break;
             case Page.Saver: Card(146, 327); Card(337, 500); ShortcutField(440); break;
             case Page.Settings: Card(146, 469); break;
@@ -139,6 +147,11 @@ internal sealed partial class MainWindow
         for (int i = 0; i < PageKeys.Length; i++)
             Text(TabControl((Page)i), UiText.Get(PageKeys[i]));
         SetLabels(
+            (Control.OpenOutput, "OutputHeading"), (Control.OutputHeading, "OutputHeading"),
+            (Control.BackToDisplays, "BackToDisplays"), (Control.OutputRefresh, "Refresh"),
+            (Control.SingleOutputTitle, "SingleOutput"), (Control.SingleOutputRun, "OutputApply"),
+            (Control.CycleOutputTitle, "CycleOutput"), (Control.CycleOutputRun, "OutputNext"),
+            (Control.MouseModeTitle, "GamepadMouse"), (Control.MouseModeHint, "MouseModeHint"),
             (Control.HdrHeading, "Hdr"), (Control.HdrRefresh, "Refresh"), (Control.HdrRun, "HdrToggle"),
             (Control.PcHeading, "TabPc"), (Control.PcIntro, "PcIntro"), (Control.PcRun, "PcRun"),
             (Control.GamepadHeading, "TabGamepads"), (Control.GamepadIntro, "GamepadIntro"),
@@ -146,6 +159,11 @@ internal sealed partial class MainWindow
             (Control.UpdateIntervalLabel, "UpdateInterval"), (Control.CheckUpdates, "UpdateCheck"),
             (Control.SettingsHeading, "TabSettings"), (Control.SettingsExit, "MenuExit"));
         SetTips(
+            (Control.OpenOutput, "OutputHint"), (Control.BackToDisplays, "BackToDisplays"),
+            (Control.OutputList, "OutputHint"), (Control.OutputRefresh, "RefreshTip"),
+            (Control.SingleOutputRun, "SingleOutputTip"), (Control.CycleOutputRun, "CycleOutputTip"),
+            (Control.CycleOutputTitle, "CycleOutputTip"),
+            (Control.MouseModeToggle, "MouseModeTip"), (Control.MouseModeHint, "MouseModeTip"),
             (Control.HdrPick, "HdrPickTip"), (Control.HdrRun, "HdrToggleTip"), (Control.HdrRefresh, "RefreshTip"),
             (Control.PcRun, "PcRunTip"), (Control.GamepadPick, "GamepadPickTip"),
             (Control.GamepadRun, "GamepadRunTip"), (Control.GamepadRefresh, "RefreshTip"),
@@ -154,6 +172,7 @@ internal sealed partial class MainWindow
         FillCombo(Control.UpdateInterval, [UiText.Get("UpdateHourly"), UiText.Get("UpdateHalfDay"), UiText.Get("UpdateDaily")],
             Array.IndexOf(UpdateHours, _settings.UpdateIntervalHours));
         ShowUpdateStatus(_updateStatus);
+        RenderMouseMode();
         RenderActionShortcuts();
         RenderSaverLanguage();
         RenderPresetLanguage();
@@ -168,6 +187,7 @@ internal sealed partial class MainWindow
         switch (_page)
         {
             case Page.Displays: RefreshPlan(); RefreshHdr(); break;
+            case Page.Output: RefreshOutputs(); break;
             case Page.Pc: RenderPcState(); break;
             case Page.Gamepads: RefreshGamepads(); break;
             case Page.Settings: RefreshStartup(); break;
@@ -181,6 +201,8 @@ internal sealed partial class MainWindow
             RefreshHdr();
         else if (_page == Page.Gamepads)
             RefreshGamepads();
+        else if (_page == Page.Output)
+            RefreshOutputs();
     }
 
     internal void ReportAction(string message, bool error)
@@ -203,6 +225,9 @@ internal sealed partial class MainWindow
         Text(Control.PcStatus, UiText.Get(allowed ? "PcSleepAvailable" : "PcSleepUnavailable"));
         EnableWindow(_controls[Control.PcRun], allowed);
     }
+
+    internal void RenderMouseMode() =>
+        Text(Control.MouseModeToggle, UiText.Get(_control.GamepadMouseEnabled ? "MouseModeDisable" : "MouseModeEnable"));
 
     private void RefreshHdr()
     {
@@ -310,6 +335,12 @@ internal sealed partial class MainWindow
             }
             return true;
         }
+        if (id == Control.OutputList && notification == 1)
+        {
+            StopCapture();
+            RenderOutputRow();
+            return true;
+        }
         if (notification != 0)
             return false;
         if (id is >= Control.TabDisplays and <= Control.TabSaver)
@@ -319,6 +350,23 @@ internal sealed partial class MainWindow
         }
         switch (id)
         {
+            case Control.OpenOutput: ShowPage(Page.Output); return true;
+            case Control.BackToDisplays: ShowPage(Page.Displays); return true;
+            case Control.OutputRefresh: RefreshOutputs(); return true;
+            case Control.SingleOutputRun:
+                if (SelectedScreen is { Connected: true } screen)
+                    _execute(new(CommandTarget.SingleOutput, Screen: screen.Key), false);
+                return true;
+            case Control.CycleOutputRun: _execute(new(CommandTarget.CycleOutput), false); return true;
+            case Control.MouseModeToggle: _execute(new(CommandTarget.GamepadMouse), false); return true;
+            case Control.SingleOutputCapture: BeginCapture(CommandTarget.SingleOutput); return true;
+            case Control.CycleOutputCapture: BeginCapture(CommandTarget.CycleOutput); return true;
+            case Control.MouseModeCapture: BeginCapture(CommandTarget.GamepadMouse); return true;
+            case Control.SingleOutputClear:
+                if (SaveScreenShortcut(null)) RefreshOutputs();
+                return true;
+            case Control.CycleOutputClear: Save(_settings.SetShortcut(CommandTarget.CycleOutput, null)); return true;
+            case Control.MouseModeClear: Save(_settings.SetShortcut(CommandTarget.GamepadMouse, null)); return true;
             case Control.CheckUpdates: _checkUpdates(); return true;
             case Control.SaverEnabled: ApplySaverEnabled(); return true;
             case Control.SaverApply: ApplySaverTimeout(); return true;
@@ -376,7 +424,8 @@ internal sealed partial class MainWindow
 
     private void AcceptActionShortcut(CommandTarget target, Shortcut shortcut)
     {
-        var owner = new CommandId(target, target == CommandTarget.Preset ? _editingPreset : default);
+        var owner = new CommandId(target, target == CommandTarget.Preset ? _editingPreset : default,
+            target == CommandTarget.SingleOutput ? SelectedScreen?.Key : null);
         if (ReportConflict(shortcut, owner, inDisplayCard: false))
             return;
         var result = HotkeyRegistration.Check(Handle, shortcut);
@@ -392,7 +441,7 @@ internal sealed partial class MainWindow
             RenderPresetButtons();
             RenderActionShortcuts();
         }
-        else if (!Save(_settings.SetShortcut(target, shortcut)))
+        else if (!(target == CommandTarget.SingleOutput ? SaveScreenShortcut(shortcut) : Save(_settings.SetShortcut(target, shortcut))))
             return;
         SetStatus(ShortcutStatusKey(result, target == CommandTarget.Preset));
     }
@@ -406,6 +455,9 @@ internal sealed partial class MainWindow
 
     private void RenderActionShortcuts()
     {
+        RenderOutputRow();
+        RenderRow(CommandTarget.CycleOutput, _settings.CycleOutputShortcut, Control.CycleOutputKey, Control.CycleOutputCapture, Control.CycleOutputClear);
+        RenderRow(CommandTarget.GamepadMouse, _settings.GamepadMouseShortcut, Control.MouseModeKey, Control.MouseModeCapture, Control.MouseModeClear);
         RenderRow(CommandTarget.Hdr, _settings.HdrShortcut, Control.HdrKey, Control.HdrCapture, Control.HdrClear);
         RenderRow(CommandTarget.BlackScreen, _settings.BlackScreenShortcut, Control.BlackKey, Control.BlackCapture, Control.BlackClear);
         RenderRow(CommandTarget.Sleep, _settings.SleepShortcut, Control.PcKey, Control.PcCapture, Control.PcClear);

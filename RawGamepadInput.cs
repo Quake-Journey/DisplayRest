@@ -30,7 +30,11 @@ internal sealed unsafe class RawGamepadInput
         return RegisterRawInputDevices(devices, 2, (uint)sizeof(RawDevice));
     }
 
-    internal void Forget(nint device) => _devices.Remove(device);
+    internal void Forget(nint device, GamepadMouse mouse)
+    {
+        if (_devices.Remove(device, out var controller) && controller is not null)
+            mouse.Forget(controller.Pointer);
+    }
 
     internal void Reset()
     {
@@ -38,7 +42,7 @@ internal sealed unsafe class RawGamepadInput
             device?.Gesture.Reset();
     }
 
-    internal void Read(nint input, Action<GamepadGesture, GamepadButtons> sample)
+    internal void Read(nint input, Action<GamepadGesture, GamepadButtons> sample, GamepadMouse mouse)
     {
         const uint readInput = 0x10000003;
         uint headerBytes = (uint)sizeof(RawHeader);
@@ -68,8 +72,12 @@ internal sealed unsafe class RawGamepadInput
 
             byte* report = (byte*)(hid + 2);
             for (uint i = 0; i < count; i++, report += bytes)
+            {
                 if (device.Read(report, bytes))
                     sample(device.Gesture, device.Buttons);
+                if (mouse.Enabled)
+                    device.ReadPointer(report, bytes, mouse);
+            }
         }
     }
 
@@ -110,10 +118,25 @@ internal sealed unsafe class RawGamepadInput
     private sealed class Controller(byte[] descriptor, bool playStation, int hatMin, int hatMax, int usageCapacity)
     {
         internal readonly GamepadGesture Gesture = new();
+        internal readonly GamepadMouse.Source Pointer = new();
         private readonly ushort[] _usages = new ushort[usageCapacity];
         private GamepadButtons _buttons;
         private GamepadButtons _directions;
         internal GamepadButtons Buttons => _buttons | _directions;
+
+        internal void ReadPointer(byte* report, uint bytes, GamepadMouse mouse)
+        {
+            if (!playStation)
+                return;
+            // DualShock 4 and DualSense expose the right stick as unsigned 8-bit Z and Rz.
+            fixed (byte* data = descriptor)
+            {
+                if (HidP_GetUsageValue(0, DesktopPage, 0, 0x32, out uint x, data, report, bytes) == HidSuccess &&
+                    HidP_GetUsageValue(0, DesktopPage, 0, 0x35, out uint y, data, report, bytes) == HidSuccess &&
+                    x <= 255 && y <= 255)
+                    mouse.Sample(Pointer, (x - 127.5) / 127.5, (y - 127.5) / 127.5, Buttons);
+            }
+        }
 
         internal static Controller? Open(nint device)
         {

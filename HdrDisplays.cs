@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
+using static DisplayRest.DisplayOutput;
 
 namespace DisplayRest;
 
 internal static unsafe class HdrDisplays
 {
-    private const uint OnlyActivePaths = 2;
-    private const int InsufficientBuffer = 122;
     private const int NotSupported = 50;
     private const int InvalidParameter = 87;
     private const int GetTargetName = 2;
@@ -93,27 +92,6 @@ internal static unsafe class HdrDisplays
         Check(firstError);
     }
 
-    private static PathInfo[] ActivePaths()
-    {
-        for (int attempt = 0; attempt < 4; attempt++)
-        {
-            Check(GetDisplayConfigBufferSizes(OnlyActivePaths, out uint paths, out uint modes));
-            var pathInfo = new PathInfo[paths];
-            var modeInfo = new ModeInfo[modes];
-            fixed (PathInfo* p = pathInfo)
-            fixed (ModeInfo* m = modeInfo)
-            {
-                int status = QueryDisplayConfig(OnlyActivePaths, ref paths, p, ref modes, m, null);
-                if (status == InsufficientBuffer)
-                    continue;
-                Check(status);
-            }
-            Array.Resize(ref pathInfo, (int)paths);
-            return pathInfo;
-        }
-        throw new Win32Exception(InsufficientBuffer);
-    }
-
     private static Header MakeHeader(int type, int size, AdapterId adapter, uint id) =>
         new() { Type = type, Size = (uint)size, Adapter = adapter, Id = id };
 
@@ -124,42 +102,9 @@ internal static unsafe class HdrDisplays
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct AdapterId { internal uint Low; internal int High; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Header { internal int Type; internal uint Size; internal AdapterId Adapter; internal uint Id; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SourceInfo { internal AdapterId Adapter; internal uint Id, ModeIndex, Status; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct TargetInfo
-    {
-        internal AdapterId Adapter;
-        internal uint Id, ModeIndex, Technology, Rotation, Scaling, RefreshNumerator, RefreshDenominator, Scanline, Available, Status;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PathInfo { internal SourceInfo Source; internal TargetInfo Target; internal uint Flags; }
-    [StructLayout(LayoutKind.Sequential, Size = 64)]
-    private struct ModeInfo { internal ulong Alignment; }
-    [StructLayout(LayoutKind.Sequential)]
     private struct ColorInfo { internal Header Header; internal uint Flags, Encoding, BitsPerChannel, Mode; }
     [StructLayout(LayoutKind.Sequential)]
     private struct SetColor { internal Header Header; internal uint Enabled; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct TargetName
-    {
-        internal Header Header;
-        internal uint Flags, Technology;
-        internal ushort EdidManufacturer, EdidProduct;
-        internal uint Connector;
-        internal fixed char FriendlyName[64];
-        internal fixed char DevicePath[128];
-    }
-
-    [DllImport("user32.dll")]
-    private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
-    [DllImport("user32.dll")]
-    private static extern int QueryDisplayConfig(uint flags, ref uint paths, PathInfo* pathInfo, ref uint modes, ModeInfo* modeInfo, uint* topology);
-    [DllImport("user32.dll")]
-    private static extern int DisplayConfigGetDeviceInfo(void* packet);
     [DllImport("user32.dll")]
     private static extern int DisplayConfigSetDeviceInfo(void* packet);
 }

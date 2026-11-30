@@ -31,6 +31,8 @@ internal sealed class DisplayControl : IDisposable
     private Dictionary<Shortcut, CommandId> _bindings;
     private GamepadInput? _gamepads;
     private GamepadButtons[] _gamepadBindings = [];
+    internal volatile bool GamepadMouseEnabled;
+    internal event Action? GamepadMouseChanged;
     private nint _captureWindow;
     private long _captureId;
     private bool _modifierOnly;
@@ -95,7 +97,7 @@ internal sealed class DisplayControl : IDisposable
     private void ConfigureGamepads()
     {
         _gamepadBindings = _bindings.Keys.Where(key => key.IsGamepad).Select(key => key.Gamepad).ToArray();
-        if (_captureWindow == 0 && _gamepadBindings.Length == 0)
+        if (_captureWindow == 0 && _gamepadBindings.Length == 0 && !GamepadMouseEnabled)
         {
             _gamepads?.Dispose();
             _gamepads = null;
@@ -103,9 +105,33 @@ internal sealed class DisplayControl : IDisposable
         }
         _gamepads ??= new GamepadInput(_window, GamepadSample);
         _gamepads.Reset(_captureWindow != 0);
+        ConfigureMouse();
+    }
+
+    internal void ToggleGamepadMouse() => Post(ChangeMouseMode);
+
+    private void ChangeMouseMode()
+    {
+        GamepadMouseEnabled = !GamepadMouseEnabled;
+        ConfigureGamepads();
+        _postToUi(() => GamepadMouseChanged?.Invoke());
+    }
+
+    private void ConfigureMouse()
+    {
+        GamepadButtons reserved = 0;
+        foreach (var binding in _gamepadBindings)
+            reserved |= binding;
+        _gamepads?.Mouse.Configure(GamepadMouseEnabled && _captureWindow == 0 && !IsOff, reserved);
     }
 
     internal void Toggle() => Post(() => ToggleDisplays(fromKeyboard: false));
+
+    internal void WakeSelectedDisplay() => Post(() =>
+    {
+        if (IsOff) Wake();
+        else CancelSleep();
+    });
 
     internal Task TurnOffForPreset()
     {
@@ -319,6 +345,7 @@ internal sealed class DisplayControl : IDisposable
         if (_off == value)
             return;
         _off = value;
+        ConfigureMouse();
         if (value)
             CancelSleep();
         _postToUi(() => DisplayChanged?.Invoke(value));
@@ -359,7 +386,9 @@ internal sealed class DisplayControl : IDisposable
 
     private void RunShortcut(CommandId command, long now, bool fromKeyboard = false)
     {
-        if (command.Target != CommandTarget.Displays)
+        if (command.Target == CommandTarget.GamepadMouse)
+            ChangeMouseMode();
+        else if (command.Target != CommandTarget.Displays)
             _postToUi(() => CommandPressed?.Invoke(command));
         else if (IsOff)
             QueueWake();

@@ -2,6 +2,10 @@
 
 PC Rest управляет дисплеями, системным сном и Bluetooth-геймпадами. Запускай `PCRest.exe`. Параметры DisplayRest подхватываются при запуске. [Релизы для Windows x64](https://github.com/Quake-Journey/DisplayRest/releases)
 
+В версии 1.5 открой **Дисплеи → Вывод на экран**. Вверху указано число подключённых экранов, ниже видны их названия и состояние. Выбери телевизор и назначь, например, `Back + A`, затем выбери монитор ПК и назначь `Back + Y`. Каждое сочетание выводит рабочий стол только на свой экран. Можно назначить и один бинд на **Экраны по кругу**. Он проходит по всем подключённым экранам в порядке списка, а если рабочий стол показан на нескольких экранах, начинает с первого. Отсоединённый экран с сохранённым биндом остаётся в списке и пропускается при переключении.
+
+Во вкладке **Геймпады → Геймпад как мышь** назначь сочетание для включения и выключения режима. Правый стик управляет указателем, RT/R2 нажимает левую кнопку мыши, LT/L2 — правую. Удерживай RT/R2 для перетаскивания. Поддерживаются XInput, DualShock 4 и DualSense. Курки, входящие в назначенные сочетания PC Rest, сохраняют свои функции. После запуска приложения режим мыши выключен.
+
 - **Дисплеи.** Горячая клавиша переключает экраны между отключением и пробуждением. Мышь и клавиатура настраиваются отдельно. Таймер от сети и от батареи записывается в активную схему питания Windows. Для HDR можно выбрать один дисплей или все поддерживаемые и назначить отдельную горячую клавишу.
 - **Заставка.** Здесь можно включить заставку Windows и задать время бездействия в минутах или в формате ч:мм:сс. Для OLED кнопка «Включить сейчас» заливает все дисплеи чёрным и скрывает указатель. Вернуться можно повторным нажатием назначенного сочетания, клавишей Esc или щелчком мыши. Действие «Чёрный экран» доступно и в пресетах.
 - **Компьютер.** Ручная кнопка переводит ПК в системный сон после подтверждения. Горячая клавиша действует сразу.
@@ -28,6 +32,10 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In version 1.5, open **Displays → Display output** to see how many screens are connected, their names and whether each is in use. Select your TV and assign, for example, `Back + A`, then select your PC monitor and assign `Back + Y`. Each shortcut puts the desktop on its screen only. **Cycle through screens** accepts a single shortcut and follows the order of connected screens in the list. When several are in use, it starts with the first. A disconnected screen with a saved shortcut remains listed and is skipped when cycling.
+
+Under **Gamepads → Gamepad as mouse**, assign a shortcut to toggle pointer control. Move the right stick to point, use RT/R2 for left click or drag and LT/L2 for right click. The mode supports XInput, DualShock 4 and DualSense. Triggers used in PC Rest shortcuts stay assigned to those shortcuts. Mouse mode starts off each time PC Rest launches.
 
 In **Settings**, **Check for updates** looks for a stable GitHub release and asks before installing it. Automatic checks can run every hour, every 12 hours, or daily (the default). Automatic installation runs in the tray with the displays on.
 
