@@ -31,7 +31,9 @@ internal sealed partial class MainWindow : IDisposable
         OpenOutput = 280, OutputHeading, BackToDisplays, OutputCount, OutputList, OutputRefresh,
         SingleOutputTitle, SingleOutputRun, SingleOutputKey, SingleOutputCapture, SingleOutputClear,
         MouseModeTitle, MouseModeToggle, MouseModeHint, MouseModeKey, MouseModeCapture, MouseModeClear,
-        CycleOutputTitle, CycleOutputRun, CycleOutputKey, CycleOutputCapture, CycleOutputClear
+        CycleOutputTitle, CycleOutputRun, CycleOutputKey, CycleOutputCapture, CycleOutputClear,
+        CpuOpen = 310, CpuHeading, CpuBack, CpuValueLabel, CpuValue, CpuUnits, CpuTimeLabel, CpuTime,
+        CpuTimeHint, CpuApply, CpuRestore, CpuState, CpuKeyLabel, CpuKey, CpuCapture, CpuClear, CpuDurationMode
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -46,6 +48,8 @@ internal sealed partial class MainWindow : IDisposable
     private readonly Action _minimize;
     private readonly Action _close;
     private readonly Action _exit;
+    private readonly CpuLimit _cpu;
+    private readonly Func<CpuProfile?, bool> _setCpu;
     private readonly Action _checkUpdates;
     private UpdateStatus _updateStatus = new();
     private readonly NativeWindow _window;
@@ -66,15 +70,18 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _presetDirty || _editingTimer || SaverTimeEdited || _capturing;
+    internal bool HasPendingEdits => _presetDirty || _editingTimer || SaverTimeEdited || _capturing || CpuEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
-        Action<UserSettings> change, Action<CommandId, bool> execute, Action checkUpdates, Action minimize, Action close, Action exit)
+        Action<UserSettings> change, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
+        Action<CommandId, bool> execute, Action checkUpdates, Action minimize, Action close, Action exit)
     {
         _control = control;
         _settings = settings;
         _displaysOff = displaysOff;
         _change = change;
+        _cpu = cpu;
+        _setCpu = setCpu;
         _execute = execute;
         _checkUpdates = checkUpdates;
         _minimize = minimize;
@@ -170,6 +177,7 @@ internal sealed partial class MainWindow : IDisposable
         CreateOutputControls();
         CreateSaverControls();
         CreatePcControls();
+        CreateCpuControls();
         CreateGamepadControls();
         CreatePresetControls();
         CreateSettingsControls();
@@ -184,6 +192,12 @@ internal sealed partial class MainWindow : IDisposable
 
     internal bool FilterMessage(Message message)
     {
+        if (message.Id == KeyDown && message.WParam == 0x0D &&
+            (message.Window == _controls[Control.CpuValue] || message.Window == _controls[Control.CpuTime]))
+        {
+            ApplyCpu();
+            return true;
+        }
         if (message.Id == KeyDown && message.WParam == 0x0D && message.Window == _controls[Control.SaverTime])
         {
             if (SaverTimeEdited)

@@ -89,14 +89,14 @@ internal sealed record PowerPlan(Guid Id, string Name, uint Ac, uint Dc)
         return true;
     }
 
-    private static Guid ActiveId()
+    internal static Guid ActiveId()
     {
         Check(PowerGetActiveScheme(0, out nint address));
         try { return Marshal.PtrToStructure<Guid>(address); }
         finally { LocalFree(address); }
     }
 
-    private static string ReadName(Guid id)
+    internal static string ReadName(Guid id)
     {
         uint size = 0;
         PowerReadFriendlyName(0, in id, 0, 0, null, ref size);
@@ -108,7 +108,20 @@ internal sealed record PowerPlan(Guid Id, string Name, uint Ac, uint Dc)
             : id.ToString();
     }
 
-    private static void Check(uint error)
+    internal static bool Exists(Guid id)
+    {
+        const uint accessScheme = 16, noMoreItems = 259;
+        for (uint index = 0; ; index++)
+        {
+            uint size = 16;
+            uint error = PowerEnumerate(0, 0, 0, accessScheme, index, out Guid scheme, ref size);
+            if (error == noMoreItems) return false;
+            Check(error);
+            if (scheme == id) return true;
+        }
+    }
+
+    internal static void Check(uint error)
     {
         if (error != 0)
             throw new Win32Exception((int)error);
@@ -117,6 +130,10 @@ internal sealed record PowerPlan(Guid Id, string Name, uint Ac, uint Dc)
     [DllImport("powrprof.dll")]
     private static extern uint PowerGetActiveScheme(nint root, out nint activeScheme);
 
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerEnumerate(nint root, nint scheme, nint subgroup, uint access, uint index,
+        out Guid buffer, ref uint size);
+
     [DllImport("kernel32.dll")]
     private static extern nint LocalFree(nint memory);
 
@@ -124,17 +141,17 @@ internal sealed record PowerPlan(Guid Id, string Name, uint Ac, uint Dc)
     private static extern uint PowerReadFriendlyName(nint root, in Guid scheme, nint group, nint setting, [Out] byte[]? bytes, ref uint size);
 
     [DllImport("powrprof.dll")]
-    private static extern uint PowerReadACValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, out uint value);
+    internal static extern uint PowerReadACValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, out uint value);
 
     [DllImport("powrprof.dll")]
-    private static extern uint PowerReadDCValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, out uint value);
+    internal static extern uint PowerReadDCValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, out uint value);
 
     [DllImport("powrprof.dll")]
-    private static extern uint PowerWriteACValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, uint value);
+    internal static extern uint PowerWriteACValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, uint value);
 
     [DllImport("powrprof.dll")]
-    private static extern uint PowerWriteDCValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, uint value);
+    internal static extern uint PowerWriteDCValueIndex(nint root, in Guid scheme, in Guid group, in Guid setting, uint value);
 
     [DllImport("powrprof.dll")]
-    private static extern uint PowerSetActiveScheme(nint root, in Guid scheme);
+    internal static extern uint PowerSetActiveScheme(nint root, in Guid scheme);
 }

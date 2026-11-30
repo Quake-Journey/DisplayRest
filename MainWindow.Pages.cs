@@ -8,7 +8,7 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Output }
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Output, Cpu }
     private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
@@ -20,7 +20,8 @@ internal sealed partial class MainWindow
     private HdrDisplays.Monitor[] _monitors = [];
     private BluetoothGamepads.Controller[] _controllers = [];
 
-    private static Control TabControl(Page page) => Control.TabDisplays + (int)(page == Page.Output ? Page.Displays : page);
+    private static Control TabControl(Page page) => Control.TabDisplays + (int)(page switch
+        { Page.Output => Page.Displays, Page.Cpu => Page.Pc, _ => page });
 
     private void CreateNavigation()
     {
@@ -42,7 +43,8 @@ internal sealed partial class MainWindow
     private void CreatePcControls()
     {
         _buildingPage = Page.Pc;
-        Label(Control.PcHeading, 22, 101, 608, 39, Ink, _heading);
+        Label(Control.PcHeading, 22, 101, 385, 39, Ink, _heading);
+        Button(Control.CpuOpen, 426, 102, 204);
         Label(Control.PcIntro, 40, 165, 570, 48, Ink, _normal, Panel, wrap: true);
         Label(Control.PcStatus, 40, 215, 570, 30, Muted, _small, Panel, wrap: true);
         AddShortcutRow(Control.PcKey, Control.PcCapture, Control.PcClear, 256);
@@ -131,6 +133,7 @@ internal sealed partial class MainWindow
                 ShortcutField(606);
                 break;
             case Page.Pc: Card(146, 369); ShortcutField(256); break;
+            case Page.Cpu: Card(146, 418); Card(430, 526); Card(539, 646); ShortcutField(586); break;
             case Page.Gamepads: Card(146, 378); ShortcutField(319); Card(389, 581); ShortcutField(522); break;
             case Page.Output:
                 Card(146, 357); Card(371, 498); Card(517, 646);
@@ -173,6 +176,7 @@ internal sealed partial class MainWindow
             Array.IndexOf(UpdateHours, _settings.UpdateIntervalHours));
         ShowUpdateStatus(_updateStatus);
         RenderMouseMode();
+        RenderCpuLanguage();
         RenderActionShortcuts();
         RenderSaverLanguage();
         RenderPresetLanguage();
@@ -189,6 +193,7 @@ internal sealed partial class MainWindow
             case Page.Displays: RefreshPlan(); RefreshHdr(); break;
             case Page.Output: RefreshOutputs(); break;
             case Page.Pc: RenderPcState(); break;
+            case Page.Cpu: RenderCpuState(); break;
             case Page.Gamepads: RefreshGamepads(); break;
             case Page.Settings: RefreshStartup(); break;
             case Page.Saver: RefreshSaver(); break;
@@ -306,6 +311,17 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (notification == 1 && id is Control.CpuDurationMode or Control.CpuUnits)
+        {
+            if (id == Control.CpuUnits && uint.TryParse(Read(Control.CpuValue), out uint entered))
+            {
+                bool mhz = ComboIndex(id) == 1;
+                if (!new CpuProfile(mhz, entered).Valid)
+                    Text(Control.CpuValue, mhz ? "3000" : "75");
+            }
+            RenderCpuDuration();
+            return true;
+        }
         if (PresetCommand(id, notification))
             return true;
         if (id == Control.UpdateInterval && notification == 1)
@@ -383,6 +399,14 @@ internal sealed partial class MainWindow
             case Control.HdrRun: _execute(new(CommandTarget.Hdr), false); return true;
             case Control.PcRun: _execute(new(CommandTarget.Sleep), true); return true;
             case Control.GamepadRun: _execute(new(CommandTarget.Gamepads), false); return true;
+            case Control.CpuOpen: ShowPage(Page.Cpu); return true;
+            case Control.CpuBack: ShowPage(Page.Pc); return true;
+            case Control.CpuApply: ApplyCpu(); return true;
+            case Control.CpuRestore:
+                if (_setCpu(null)) SetStatus("CpuRestored");
+                return true;
+            case Control.CpuCapture: BeginCapture(CommandTarget.CpuLimit); return true;
+            case Control.CpuClear: Save(_settings.SetShortcut(CommandTarget.CpuLimit, null)); return true;
             case Control.HdrCapture: BeginCapture(CommandTarget.Hdr); return true;
             case Control.PcCapture: BeginCapture(CommandTarget.Sleep); return true;
             case Control.GamepadCapture: BeginCapture(CommandTarget.Gamepads); return true;
@@ -455,6 +479,7 @@ internal sealed partial class MainWindow
 
     private void RenderActionShortcuts()
     {
+        RenderRow(CommandTarget.CpuLimit, _settings.CpuShortcut, Control.CpuKey, Control.CpuCapture, Control.CpuClear);
         RenderOutputRow();
         RenderRow(CommandTarget.CycleOutput, _settings.CycleOutputShortcut, Control.CycleOutputKey, Control.CycleOutputCapture, Control.CycleOutputClear);
         RenderRow(CommandTarget.GamepadMouse, _settings.GamepadMouseShortcut, Control.MouseModeKey, Control.MouseModeCapture, Control.MouseModeClear);

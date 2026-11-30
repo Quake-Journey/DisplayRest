@@ -103,7 +103,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     bool AutoUpdate = false, Shortcut? SleepShortcut = null, Shortcut? HdrShortcut = null,
     Shortcut? GamepadShortcut = null, string? HdrTarget = null, ulong GamepadTarget = 0,
     RestPreset[]? Presets = null, Shortcut? BlackScreenShortcut = null, int UpdateIntervalHours = 24,
-    ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null)
+    ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null,
+    CpuProfile? Cpu = null, Shortcut? CpuShortcut = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -131,6 +132,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
             throw new InvalidDataException("Файл параметров содержит недопустимый пресет или повторяющуюся горячую клавишу.");
         if (settings.UpdateIntervalHours is not (1 or 12 or 24))
             settings = settings with { UpdateIntervalHours = 24 };
+        if (settings.Cpu is { Valid: false })
+            settings = settings with { Cpu = null };
         return Enum.IsDefined(settings.Language) ? settings : settings with { Language = LanguagePreference.System };
     }
 
@@ -161,6 +164,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         CommandTarget.BlackScreen => BlackScreenShortcut,
         CommandTarget.CycleOutput => CycleOutputShortcut,
         CommandTarget.GamepadMouse => GamepadMouseShortcut,
+        CommandTarget.CpuLimit => CpuShortcut,
         _ => null
     };
 
@@ -173,6 +177,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         CommandTarget.BlackScreen => this with { BlackScreenShortcut = key },
         CommandTarget.CycleOutput => this with { CycleOutputShortcut = key },
         CommandTarget.GamepadMouse => this with { GamepadMouseShortcut = key },
+        CommandTarget.CpuLimit => this with { CpuShortcut = key },
         _ => throw new ArgumentOutOfRangeException(nameof(target))
     };
 
@@ -187,6 +192,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
             yield return (screen.Shortcut, new(CommandTarget.SingleOutput, Screen: screen.Key));
         if (CycleOutputShortcut is { } cycle) yield return (cycle, new(CommandTarget.CycleOutput));
         if (GamepadMouseShortcut is { } mouse) yield return (mouse, new(CommandTarget.GamepadMouse));
+        if (CpuShortcut is { } cpu) yield return (cpu, new(CommandTarget.CpuLimit));
         foreach (var preset in PresetList)
             if (preset?.Shortcut is { } key)
                 yield return (key, new(CommandTarget.Preset, preset.Id));
@@ -235,4 +241,5 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(UserSettings))]
+[JsonSerializable(typeof(CpuSession))]
 internal partial class SettingsJson : JsonSerializerContext;

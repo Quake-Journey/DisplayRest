@@ -39,6 +39,8 @@ internal sealed class App
     private bool _showingDuplicateWarning;
     private AutomaticUpdate? _updates;
     private bool _runningActions;
+    private readonly CpuLimit _cpu = new();
+    private string? _lastCpuError;
 
     [STAThread]
     private static int Main(string[] args)
@@ -112,6 +114,7 @@ internal sealed class App
             try
             {
                 ConfigureUpdateTimer();
+                PollCpu();
                 if (!resume && !_settings.StartInTray)
                     OpenWindow();
                 if (resume)
@@ -123,6 +126,8 @@ internal sealed class App
             {
                 exitWait.Unregister(null);
                 openWait.Unregister(null);
+                if (_cpu.Current is { Until: not null })
+                    ChangeCpu(null);
                 _updates?.Dispose();
                 CloseBlackScreen();
                 DestroySettingsWindow();
@@ -169,6 +174,11 @@ internal sealed class App
             case TimerMessage when wParam == 3:
                 KillTimer(window, 3);
                 AutomaticUpdate.CleanWorkerCopy();
+                return 0;
+            case TimerMessage when wParam == 4:
+            case 0x001E: // WM_TIMECHANGE
+            case PowerBroadcast when wParam is 7 or 18: // Resume
+                PollCpu();
                 return 0;
             case 0x0016 when wParam != 0: // WM_ENDSESSION
                 Exit();
@@ -219,6 +229,11 @@ internal sealed class App
     {
         if (_exitRequested)
             return;
+        if (command.Target == CommandTarget.CpuLimit)
+        {
+            ChangeCpu(_cpu.Current == null ? _settings.Cpu ?? new CpuProfile() : null);
+            return;
+        }
         if (command.Target == CommandTarget.GamepadMouse)
         {
             _control.ToggleGamepadMouse();
@@ -380,7 +395,7 @@ internal sealed class App
     {
         try
         {
-            _window ??= new MainWindow(_control, _settings, _displaysOff, _settingsError, UpdateSettings,
+            _window ??= new MainWindow(_control, _settings, _displaysOff, _settingsError, UpdateSettings, _cpu, ChangeCpu,
                 Execute, CheckUpdates,
                 minimize: DestroySettingsWindow, close: CloseSettingsWindow, exit: Exit);
             if (_updates is not null)
@@ -413,6 +428,50 @@ internal sealed class App
             status => _window?.ShowUpdateStatus(status), Exit);
         _updates.Configure(_settings.AutoUpdate, _settings.UpdateIntervalHours);
         SetTimer(_host.Handle, 2, 250);
+    }
+
+    private void PollCpu()
+    {
+        try { _cpu.Load(); }
+        catch (Exception e) when (CpuLimit.IsError(e)) { ReportCpuError(e); return; }
+        if (_cpu.Current is { } s && (s.Pending || s.Until <= DateTimeOffset.UtcNow))
+            ChangeCpu(null);
+        else
+            ScheduleCpu();
+    }
+
+    private bool ChangeCpu(CpuProfile? profile)
+    {
+        try
+        {
+            if (profile == null) _cpu.Restore();
+            else _cpu.Apply(profile);
+            _lastCpuError = null;
+            return true;
+        }
+        catch (Exception e) when (CpuLimit.IsError(e)) { ReportCpuError(e); return false; }
+        finally
+        {
+            _window?.RenderCpuState();
+            ScheduleCpu();
+        }
+    }
+
+    private void ScheduleCpu()
+    {
+        KillTimer(_host.Handle, 4);
+        if (_exitRequested || _cpu.Current == null) return;
+        if (_cpu.Current.Pending || (_lastCpuError != null && _cpu.Current.Until <= DateTimeOffset.UtcNow))
+            SetTimer(_host.Handle, 4, 60000);
+        else if (_cpu.Current.Until is { } until)
+            SetTimer(_host.Handle, 4, (uint)Math.Clamp((until - DateTimeOffset.UtcNow).TotalMilliseconds, 250, 60000));
+    }
+
+    private void ReportCpuError(Exception e)
+    {
+        string text = CpuLimit.ErrorText(e);
+        if (_window != null || _lastCpuError != text) ShowActionFailure(text);
+        _lastCpuError = text;
     }
 
     private void CheckUpdates()
