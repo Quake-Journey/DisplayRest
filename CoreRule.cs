@@ -6,9 +6,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text.Json;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace DisplayRest;
@@ -19,7 +16,6 @@ internal sealed record CoreRuleState(bool Enabled, string Layout, ulong Excluded
 internal sealed class CoreRule
 {
     internal static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
-    private readonly string _file = Path.Combine(UserSettings.Folder, "core-rule.json");
     private bool _loaded;
     private string[] _names = [];
     private CoreTopology? _topology;
@@ -35,33 +31,26 @@ internal sealed class CoreRule
         ReadState();
     }
 
-    private void ReadState()
+    internal void ReadState()
     {
-        try
-        {
-            var state = JsonSerializer.Deserialize(File.ReadAllBytes(_file), SettingsJson.Default.CoreRuleState);
-            if (state is not { Apps: not null, Originals: not null, Layout: not null } ||
+        var state = ProfileStore.Read().CoreState;
+        Validate(state);
+        SetState(state);
+        _loaded = true;
+    }
+
+    internal static void Validate(CoreRuleState state)
+    {
+        if (state is not { Apps: not null, Originals: not null, Layout: not null } ||
                 state.Apps.Any(p => !ValidPath(p)) || state.Originals.Any(o => o == null || !ValidPath(o.Path) ||
                 o.Pid <= 0 || o.Start <= 0 || o.Original == 0 || o.Applied == 0) ||
                 state.Originals.DistinctBy(o => o.Pid).Count() != state.Originals.Length) throw new InvalidDataException();
-            SetState(state);
-        }
-        catch (FileNotFoundException) { SetState(new(false, "", 0, [], [])); }
-        catch (DirectoryNotFoundException) { SetState(new(false, "", 0, [], [])); }
-        _loaded = true;
     }
 
     // One instance per Windows session, but the same user's recovery file can be shared.
     private void WithJournal(Action change)
     {
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_file.ToUpperInvariant())));
-        using var mutex = new Mutex(false, @"Global\PCRest.CoreRule." + key);
-        bool owned;
-        try { owned = mutex.WaitOne(750); }
-        catch (AbandonedMutexException) { owned = true; }
-        if (!owned) throw new RestUnavailableException("CoreBusy");
-        try { ReadState(); change(); }
-        finally { mutex.ReleaseMutex(); }
+        ProfileStore.Locked(() => { ReadState(); change(); return true; });
     }
 
     private static bool ValidPath(string? path) => !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) &&
@@ -189,19 +178,8 @@ internal sealed class CoreRule
 
     private void Persist(CoreRuleState state)
     {
-        Directory.CreateDirectory(UserSettings.Folder);
-        string temp = _file + ".tmp";
-        try
-        {
-            using (var stream = File.Create(temp))
-            {
-                JsonSerializer.Serialize(stream, state, SettingsJson.Default.CoreRuleState);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(temp, _file, overwrite: true);
-            SetState(state);
-        }
-        finally { File.Delete(temp); }
+        ProfileStore.Change(p => p.CoreState = state);
+        SetState(state);
     }
 
     private static void Check(bool success)
@@ -209,8 +187,7 @@ internal sealed class CoreRule
         if (!success) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    internal static bool IsError(Exception e) => e is Win32Exception or IOException or UnauthorizedAccessException or
-        InvalidDataException or JsonException or SecurityException or RestUnavailableException;
+    internal static bool IsError(Exception e) => ProfileStore.IsError(e) || e is Win32Exception or RestUnavailableException;
     internal static string ErrorText(Exception e) => e is RestUnavailableException u ? UiText.Get(u.Key) :
         UiText.Get("CoreError", e is Win32Exception w ? w.NativeErrorCode : e.HResult);
 }

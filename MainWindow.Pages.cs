@@ -85,7 +85,11 @@ internal sealed partial class MainWindow
         AddCombo(Control.UpdateInterval, 288, 318, 322);
         Button(Control.CheckUpdates, 40, 368, 242);
         Label(Control.UpdateState, 40, 414, 570, 48, Muted, _small, Panel, wrap: true);
-        Button(Control.SettingsExit, 40, 487, 175);
+        Label(Control.StorageLabel, 40, 492, 200, 24, Ink, _medium, Panel);
+        AddCombo(Control.StoragePick, 244, 487, 366);
+        Label(Control.StoragePath, 40, 530, 570, 40, Muted, _small, Panel, wrap: true);
+        Button(Control.ProjectLink, 40, 591, 270);
+        Button(Control.SettingsExit, 435, 591, 175);
     }
 
     private void AddShortcutRow(Control field, Control capture, Control clear, int y)
@@ -149,7 +153,7 @@ internal sealed partial class MainWindow
             case Page.Presets: Card(146, 643); ShortcutField(516); break;
             case Page.Maps: Card(146, 239); Card(252, 576); ShortcutField(377); ShortcutField(462); break;
             case Page.Saver: Card(146, 327); Card(337, 500); ShortcutField(440); break;
-            case Page.Settings: Card(146, 469); break;
+            case Page.Settings: Card(146, 469); Card(478, 574); break;
         }
     }
 
@@ -183,6 +187,7 @@ internal sealed partial class MainWindow
         FillCombo(Control.UpdateInterval, [UiText.Get("UpdateHourly"), UiText.Get("UpdateHalfDay"), UiText.Get("UpdateDaily")],
             Array.IndexOf(UpdateHours, _settings.UpdateIntervalHours));
         ShowUpdateStatus(_updateStatus);
+        RenderStorage();
         RenderMouseMode();
         RenderCpuLanguage();
         RenderCoreLanguage();
@@ -322,6 +327,8 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (id == Control.StoragePick && notification == 1) { SelectStorage(); return true; }
+        if (id == Control.ProjectLink && notification == 0) { OpenProject(); return true; }
         if (id is >= Control.MapPick and <= Control.MapSave)
             return MapCommand(id, notification);
         if (id >= Control.CoresOpen && id <= Control.CoresState)

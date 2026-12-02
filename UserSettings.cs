@@ -117,15 +117,10 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     private const string RunValue = "DisplayRest";
     internal static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DisplayRest");
-    private static readonly string SettingsFile = Path.Combine(Folder, "settings.json");
+    internal static UserSettings Load() => ProfileStore.Read().Settings;
 
-    internal static UserSettings Load()
+    internal static UserSettings Validate(UserSettings settings)
     {
-        if (!File.Exists(SettingsFile))
-            return new();
-
-        var settings = JsonSerializer.Deserialize(File.ReadAllText(SettingsFile), SettingsJson.Default.UserSettings) ??
-            throw new InvalidDataException("Файл параметров пуст.");
         if (settings.Maps.Length > KeyMap.Limit || settings.Maps.Any(m => m is not { IsValid: true }) ||
             settings.Maps.Select(m => m.Id).Distinct().Count() != settings.Maps.Length)
             throw new InvalidDataException("Invalid keyboard mapping.");
@@ -223,20 +218,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         return null;
     }
 
-    internal void Save()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
-        var tempPath = SettingsFile + ".tmp";
-        try
-        {
-            File.WriteAllText(tempPath, JsonSerializer.Serialize(this, SettingsJson.Default.UserSettings));
-            File.Move(tempPath, SettingsFile, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(tempPath);
-        }
-    }
+    internal void Save() => ProfileStore.Change(p => p.Settings = this);
 
     internal static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
 
@@ -260,4 +242,5 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 [JsonSerializable(typeof(UserSettings))]
 [JsonSerializable(typeof(CpuSession))]
 [JsonSerializable(typeof(CoreRuleState))]
+[JsonSerializable(typeof(ProfileDocument))]
 internal partial class SettingsJson : JsonSerializerContext;

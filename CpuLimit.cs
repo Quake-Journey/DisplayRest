@@ -31,7 +31,6 @@ internal sealed class CpuLimit
     private static readonly Guid Frequency1 = new("75b0ae3f-bce0-45a7-8c89-c9611c25e101");
     private static readonly Guid[] PercentSettings = [Min, Min1, Max, Max1];
     private static readonly Guid[] FrequencySettings = [Frequency, Frequency1];
-    private static readonly string FileName = Path.Combine(UserSettings.Folder, "cpu-limit.json");
 
     internal CpuSession? Current { get; private set; }
     private bool _loaded;
@@ -39,19 +38,18 @@ internal sealed class CpuLimit
     internal void Load()
     {
         if (_loaded) return;
-        try
-        {
-            var state = JsonSerializer.Deserialize(File.ReadAllBytes(FileName), SettingsJson.Default.CpuSession);
-            if (state is not { Profile.Valid: true, Original.Length: > 0 and <= 6 } || state.Scheme == Guid.Empty ||
+        Current = ProfileStore.Read().LocalRecovery.Cpu;
+        Validate(Current);
+        _loaded = true;
+    }
+
+    internal static void Validate(CpuSession? state)
+    {
+        if (state != null && (state is not { Profile.Valid: true, Original.Length: > 0 and <= 6 } || state.Scheme == Guid.Empty ||
                 state.Original.Any(v => v == null || (!PercentSettings.Contains(v.Setting) && !FrequencySettings.Contains(v.Setting))) ||
                 state.Original.DistinctBy(v => v.Setting).Count() != state.Original.Length ||
-                (state.Profile.Minutes == 0) != (state.Until == null))
+                (state.Profile.Minutes == 0) != (state.Until == null)))
                 throw new InvalidDataException();
-            Current = state;
-        }
-        catch (FileNotFoundException) { }
-        catch (DirectoryNotFoundException) { }
-        _loaded = true;
     }
 
     internal void Apply(CpuProfile profile)
@@ -147,28 +145,11 @@ internal sealed class CpuLimit
 
     private void Persist(CpuSession? state)
     {
-        if (state == null)
-            File.Delete(FileName);
-        else
-        {
-            Directory.CreateDirectory(UserSettings.Folder);
-            string temp = FileName + ".tmp";
-            try
-            {
-                using (var file = File.Create(temp))
-                {
-                    JsonSerializer.Serialize(file, state, SettingsJson.Default.CpuSession);
-                    file.Flush(flushToDisk: true);
-                }
-                File.Move(temp, FileName, overwrite: true);
-            }
-            finally { File.Delete(temp); }
-        }
+        ProfileStore.Change(p => p.LocalRecovery = p.LocalRecovery with { Cpu = state });
         Current = state;
     }
 
-    internal static bool IsError(Exception e) => e is Win32Exception or IOException or InvalidDataException or
-        UnauthorizedAccessException or RestUnavailableException or JsonException or SecurityException;
+    internal static bool IsError(Exception e) => ProfileStore.IsError(e) || e is Win32Exception or RestUnavailableException;
 
     internal static string ErrorText(Exception error) => error is RestUnavailableException unavailable
         ? UiText.Get(unavailable.Key) : UiText.Get("CpuError", error is Win32Exception native ? native.NativeErrorCode : error.HResult);

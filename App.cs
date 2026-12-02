@@ -86,7 +86,7 @@ internal sealed class App
     private int Run(EventWaitHandle open, EventWaitHandle exit, bool resume)
     {
         try { _settings = UserSettings.Load(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or SecurityException)
+        catch (Exception error) when (ProfileStore.IsError(error))
         {
             _settingsError = true;
         }
@@ -402,7 +402,7 @@ internal sealed class App
     {
         try
         {
-            _window ??= new MainWindow(_control, _settings, _displaysOff, _settingsError, UpdateSettings, _cpu, ChangeCpu,
+            _window ??= new MainWindow(_control, _settings, _displaysOff, _settingsError, UpdateSettings, SwitchProfile, _cpu, ChangeCpu,
                 _coreRule, ScheduleCoreRule, Post,
                 Execute, CheckUpdates,
                 minimize: DestroySettingsWindow, close: CloseSettingsWindow, exit: Exit);
@@ -537,6 +537,24 @@ internal sealed class App
             _jumpListApplied = false;
             ApplyTaskbarMenu();
         }
+    }
+
+    private void SwitchProfile(UserSettings settings, bool migrated)
+    {
+        UiText.Use(settings.Language);
+        UpdateSettings(settings);
+        if (migrated) return;
+        // Recreate editors on a profile replacement so their draft IDs and values
+        // cannot be saved into the profile just selected.
+        Post(() =>
+        {
+            DestroySettingsWindow();
+            try { _coreRule.ReadState(); }
+            catch (Exception e) when (CoreRule.IsError(e)) { ShowActionFailure(CoreRule.ErrorText(e)); }
+            PollCoreRule();
+            OpenWindow();
+            _window?.ShowStorageSettings();
+        });
     }
 
     private void ApplyTaskbarMenu()

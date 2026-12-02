@@ -33,7 +33,7 @@ internal sealed unsafe class RawGamepadInput
     internal void Forget(nint device, GamepadMouse mouse)
     {
         if (_devices.Remove(device, out var controller) && controller is not null)
-            mouse.Forget(controller.Pointer);
+            mouse.Forget(controller.Gesture.Pointer);
     }
 
     internal void Reset()
@@ -118,7 +118,6 @@ internal sealed unsafe class RawGamepadInput
     private sealed class Controller(byte[] descriptor, bool playStation, int hatMin, int hatMax, int usageCapacity)
     {
         internal readonly GamepadGesture Gesture = new();
-        internal readonly GamepadMouse.Source Pointer = new();
         private readonly ushort[] _usages = new ushort[usageCapacity];
         private GamepadButtons _buttons;
         private GamepadButtons _directions;
@@ -134,7 +133,7 @@ internal sealed unsafe class RawGamepadInput
                 if (HidP_GetUsageValue(0, DesktopPage, 0, 0x32, out uint x, data, report, bytes) == HidSuccess &&
                     HidP_GetUsageValue(0, DesktopPage, 0, 0x35, out uint y, data, report, bytes) == HidSuccess &&
                     x <= 255 && y <= 255)
-                    mouse.Sample(Pointer, (x - 127.5) / 127.5, (y - 127.5) / 127.5, Buttons);
+                    mouse.Sample(Gesture.Pointer, (x - 127.5) / 127.5, (y - 127.5) / 127.5, Buttons);
             }
         }
 

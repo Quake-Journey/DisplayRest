@@ -122,10 +122,11 @@ internal sealed partial class DisplayControl : IDisposable
 
     private void ConfigureMouse()
     {
-        GamepadButtons reserved = 0;
+        GamepadButtons shared = 0;
         foreach (var binding in _gamepadBindings)
-            reserved |= binding;
-        _gamepads?.Mouse.Configure(GamepadMouseEnabled && _captureWindow == 0 && !IsOff, reserved);
+            if (binding is not (GamepadButtons.LeftTrigger or GamepadButtons.RightTrigger))
+                shared |= binding;
+        _gamepads?.Mouse.Configure(GamepadMouseEnabled && _captureWindow == 0 && !IsOff, shared);
     }
 
     internal void Toggle() => Post(() => ToggleDisplays(fromKeyboard: false));
@@ -381,7 +382,15 @@ internal sealed partial class DisplayControl : IDisposable
         if (capturing)
             CompleteCapture(shortcut);
         else if (_bindings.TryGetValue(shortcut, out var command))
+        {
+            if (_gamepads?.Mouse is { Enabled: true } mouse)
+            {
+                if (chord is GamepadButtons.LeftTrigger or GamepadButtons.RightTrigger &&
+                    command.Target != CommandTarget.GamepadMouse) return;
+                if (!mouse.ClaimShortcut(gesture.Pointer, chord)) return;
+            }
             RunShortcut(command, Environment.TickCount64);
+        }
     }
 
     private void CompleteCapture(Shortcut shortcut)

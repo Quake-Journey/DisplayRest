@@ -16,19 +16,34 @@ internal sealed class GamepadMouse
     private const double DeadZone = 0.22;
     private const uint Move = 1, LeftDown = 2, LeftUp = 4, RightDown = 8, RightUp = 16;
     private Source? _owner;
-    private GamepadButtons _pressed, _reserved;
+    private GamepadButtons _pressed, _shared, _pending;
+    private long _leftDue, _rightDue;
+    private const int ChordDelay = 250;
     private int _generation;
     private double _vx, _vy, _fractionX, _fractionY;
     private long _lastMove;
     internal bool Enabled { get; private set; }
     internal bool Moving => _vx != 0 || _vy != 0;
+    internal bool NeedsTick => Moving || _pending != 0;
 
-    internal void Configure(bool enabled, GamepadButtons reserved)
+    internal void Configure(bool enabled, GamepadButtons shared)
     {
         Release();
         _generation++;
-        _reserved = reserved & Triggers;
+        _shared = shared & Triggers;
         Enabled = enabled;
+    }
+
+    internal bool ClaimShortcut(Source source, GamepadButtons chord)
+    {
+        var triggers = chord & Triggers;
+        if (_owner == source)
+        {
+            if ((_pressed & triggers) != 0) return false; // A drag already owns this press.
+            _pending &= ~triggers;
+        }
+        source.IgnoreUntilReleased |= triggers;
+        return true;
     }
 
     internal void Forget(Source source)
@@ -42,7 +57,7 @@ internal sealed class GamepadMouse
     {
         if (!Enabled)
             return;
-        var triggers = buttons & Triggers & ~_reserved;
+        var triggers = buttons & Triggers;
         if (source.Generation != _generation)
         {
             source.Generation = _generation;
@@ -54,6 +69,10 @@ internal sealed class GamepadMouse
             return;
 
         double radius = Math.Sqrt(x * x + y * y);
+        // A shared trigger released before a shortcut formed is an ordinary click.
+        var tapped = _pending & ~triggers;
+        if (tapped != 0) SetButtons(_pressed | tapped);
+        _pending &= triggers;
         if (radius <= DeadZone && triggers == 0)
         {
             if (_owner == source)
@@ -61,7 +80,12 @@ internal sealed class GamepadMouse
             return;
         }
         _owner = source;
-        SetButtons(triggers);
+        var fresh = triggers & _shared & ~(_pressed | _pending);
+        long due = Environment.TickCount64 + ChordDelay;
+        if ((fresh & GamepadButtons.LeftTrigger) != 0) _leftDue = due;
+        if ((fresh & GamepadButtons.RightTrigger) != 0) _rightDue = due;
+        _pending = radius > DeadZone ? 0 : _pending | fresh;
+        SetButtons(triggers & ~_pending);
         if (radius <= DeadZone)
         {
             StopMotion();
@@ -78,6 +102,12 @@ internal sealed class GamepadMouse
 
     internal void Tick(long now)
     {
+        if (_pending != 0)
+        {
+            var ready = _pending & ((now >= _leftDue ? GamepadButtons.LeftTrigger : 0) |
+                                     (now >= _rightDue ? GamepadButtons.RightTrigger : 0));
+            if (ready != 0) { _pending &= ~ready; SetButtons(_pressed | ready); }
+        }
         if (!Moving)
             return;
         double seconds = Math.Clamp(now - _lastMove, 0, 60) / 1000.0;
@@ -93,6 +123,7 @@ internal sealed class GamepadMouse
 
     private void Release()
     {
+        _pending = 0;
         SetButtons(0);
         _owner = null;
         StopMotion();

@@ -3,6 +3,7 @@ namespace DisplayRest;
 // One gesture per controller, ending when all its buttons have been released.
 internal sealed class GamepadGesture
 {
+    internal readonly GamepadMouse.Source Pointer = new();
     private GamepadButtons _held;
     private GamepadButtons _pending;
     private bool _consumed;

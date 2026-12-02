@@ -37,7 +37,8 @@ internal sealed partial class MainWindow : IDisposable
         CoresOpen = 340, CoresTitle, CoresBack, CoresAppsLabel, CoresApps, CoresAdd, CoresRemove,
         CoresLabel, CoresList, CoresScan, CoresProposal, CoresEvidence, CoresApply, CoresRestore, CoresState,
         MapHeading = 370, MapCount, MapPick, MapNew, MapDelete, MapNameLabel, MapName, MapEnabled,
-        MapInputLabel, MapInput, MapCapture, MapClear, MapOutputLabel, MapOutput, MapRecord, MapClearOutput, MapSave
+        MapInputLabel, MapInput, MapCapture, MapClear, MapOutputLabel, MapOutput, MapRecord, MapClearOutput, MapSave,
+        StorageLabel = 405, StoragePick, StoragePath, ProjectLink
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -48,6 +49,7 @@ internal sealed partial class MainWindow : IDisposable
     private const uint Background = 0x1A100B, Panel = 0x291B12, Outline = 0x473225, Field = 0x23160E;
     private readonly DisplayControl _control;
     private readonly Action<UserSettings> _change;
+    private readonly Action<UserSettings, bool> _switchProfile;
     private readonly Action<CommandId, bool> _execute;
     private readonly Action _minimize;
     private readonly Action _close;
@@ -77,7 +79,7 @@ internal sealed partial class MainWindow : IDisposable
     internal bool HasPendingEdits => _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || _capturing || CpuEdited || CoresEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
-        Action<UserSettings> change, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
+        Action<UserSettings> change, Action<UserSettings, bool> switchProfile, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
         CoreRule coreRule, Action scheduleCoreRule, Action<Action> post,
         Action<CommandId, bool> execute, Action checkUpdates, Action minimize, Action close, Action exit)
     {
@@ -85,6 +87,7 @@ internal sealed partial class MainWindow : IDisposable
         _settings = settings;
         _displaysOff = displaysOff;
         _change = change;
+        _switchProfile = switchProfile;
         _cpu = cpu;
         _coreRule = coreRule;
         _scheduleCoreRule = scheduleCoreRule;
@@ -392,7 +395,7 @@ internal sealed partial class MainWindow : IDisposable
     private bool Save(UserSettings settings)
     {
         try { settings.Save(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
+        catch (Exception error) when (ProfileStore.IsError(error))
         {
             SetStatus("SettingsWriteError", true);
             RenderChecks();

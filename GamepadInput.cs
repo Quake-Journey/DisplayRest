@@ -42,7 +42,7 @@ internal sealed class GamepadInput : IDisposable
     internal void ReceiveRaw(nint input)
     {
         _raw?.Read(input, _sample, Mouse);
-        if (!_disposed && Mouse.Moving)
+        if (!_disposed && Mouse.NeedsTick)
             Schedule(ConnectedInterval);
     }
     internal void Forget(nint device) => _raw?.Forget(device, Mouse);
@@ -64,7 +64,7 @@ internal sealed class GamepadInput : IDisposable
                     slot.Connected = false;
                     slot.Buttons = GamepadButtons.None;
                     slot.Gesture.Synchronize(GamepadButtons.None);
-                    Mouse.Forget(slot.Pointer);
+                    Mouse.Forget(slot.Gesture.Pointer);
                 }
                 slot.RetryAt = now + retry;
                 continue;
@@ -80,12 +80,12 @@ internal sealed class GamepadInput : IDisposable
                 _sample(slot.Gesture, buttons);
             slot.Buttons = buttons;
             if (Mouse.Enabled)
-                Mouse.Sample(slot.Pointer, state.RightX / 32768.0, -state.RightY / 32768.0, buttons);
+                Mouse.Sample(slot.Gesture.Pointer, state.RightX / 32768.0, -state.RightY / 32768.0, buttons);
         }
         if (!_disposed)
         {
             Mouse.Tick(now);
-            Schedule(connected || Mouse.Moving ? ConnectedInterval : _capturing ? CaptureInterval : DisconnectedInterval);
+            Schedule(connected || Mouse.NeedsTick ? ConnectedInterval : _capturing ? CaptureInterval : DisconnectedInterval);
         }
     }
 
@@ -130,7 +130,6 @@ internal sealed class GamepadInput : IDisposable
     private sealed class XInputSlot
     {
         internal readonly GamepadGesture Gesture = new();
-        internal readonly GamepadMouse.Source Pointer = new();
         internal bool Connected;
         internal long RetryAt;
         internal GamepadButtons Buttons;

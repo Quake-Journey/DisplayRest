@@ -11,7 +11,7 @@ internal sealed record UpdateStatus(string? Key = null, string? Version = null, 
 internal sealed class AutomaticUpdate(string instance, Action<Action> post, Func<bool, bool> canInstall,
     Func<string, bool> offer, Action<UpdateStatus> changed, Action exit) : IDisposable
 {
-    private static readonly string WorkerPath = Path.Combine(UserSettings.Folder, "update-worker.exe");
+    private static readonly string WorkerPath = Path.Combine(Path.GetTempPath(), "PCRest-update", "update-worker.exe");
     private Process? _probe, _worker;
     private EventWaitHandle? _request, _approved, _deferred;
     private RegisteredWaitHandle? _wait;
@@ -146,7 +146,7 @@ internal sealed class AutomaticUpdate(string instance, Action<Action> post, Func
         var token = Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(UserSettings.Folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(WorkerPath)!);
             File.Copy(Environment.ProcessPath!, WorkerPath, overwrite: true);
             _request = new EventWaitHandle(false, EventResetMode.AutoReset, RequestName(instance, token));
             _approved = new EventWaitHandle(false, EventResetMode.AutoReset, ApprovalName(instance, token));
