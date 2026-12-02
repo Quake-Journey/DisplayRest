@@ -8,8 +8,8 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Output, Cpu }
-    private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver"];
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Output, Cpu, Cores }
+    private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver", "TabMaps"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
     private Page _page;
@@ -21,13 +21,18 @@ internal sealed partial class MainWindow
     private BluetoothGamepads.Controller[] _controllers = [];
 
     private static Control TabControl(Page page) => Control.TabDisplays + (int)(page switch
-        { Page.Output => Page.Displays, Page.Cpu => Page.Pc, _ => page });
+        { Page.Output => Page.Displays, Page.Cpu or Page.Cores => Page.Pc, _ => page });
 
     private void CreateNavigation()
     {
-        Page[] order = [Page.Displays, Page.Saver, Page.Pc, Page.Gamepads, Page.Presets, Page.Settings];
-        for (int i = 0; i < order.Length; i++)
-            Button(TabControl(order[i]), 22 + 102 * i, 55, 98);
+        (Page Page, int Width)[] tabs = [(Page.Displays, 78), (Page.Saver, 88), (Page.Pc, 92),
+            (Page.Gamepads, 85), (Page.Maps, 83), (Page.Presets, 74), (Page.Settings, 84)];
+        int x = 22;
+        foreach (var tab in tabs)
+        {
+            Button(TabControl(tab.Page), x, 55, tab.Width);
+            x += tab.Width + 4;
+        }
     }
 
     private void CreateHdrControls()
@@ -43,8 +48,9 @@ internal sealed partial class MainWindow
     private void CreatePcControls()
     {
         _buildingPage = Page.Pc;
-        Label(Control.PcHeading, 22, 101, 385, 39, Ink, _heading);
-        Button(Control.CpuOpen, 426, 102, 204);
+        Label(Control.PcHeading, 22, 101, 214, 39, Ink, _heading);
+        Button(Control.CpuOpen, 243, 102, 182);
+        Button(Control.CoresOpen, 432, 102, 198);
         Label(Control.PcIntro, 40, 165, 570, 48, Ink, _normal, Panel, wrap: true);
         Label(Control.PcStatus, 40, 215, 570, 30, Muted, _small, Panel, wrap: true);
         AddShortcutRow(Control.PcKey, Control.PcCapture, Control.PcClear, 256);
@@ -134,12 +140,14 @@ internal sealed partial class MainWindow
                 break;
             case Page.Pc: Card(146, 369); ShortcutField(256); break;
             case Page.Cpu: Card(146, 418); Card(430, 526); Card(539, 646); ShortcutField(586); break;
+            case Page.Cores: Card(146, 301); Card(311, 554); Card(564, 646); break;
             case Page.Gamepads: Card(146, 378); ShortcutField(319); Card(389, 581); ShortcutField(522); break;
             case Page.Output:
                 Card(146, 357); Card(371, 498); Card(517, 646);
                 ShortcutField(440); ShortcutField(590);
                 break;
             case Page.Presets: Card(146, 643); ShortcutField(516); break;
+            case Page.Maps: Card(146, 239); Card(252, 576); ShortcutField(377); ShortcutField(462); break;
             case Page.Saver: Card(146, 327); Card(337, 500); ShortcutField(440); break;
             case Page.Settings: Card(146, 469); break;
         }
@@ -177,9 +185,11 @@ internal sealed partial class MainWindow
         ShowUpdateStatus(_updateStatus);
         RenderMouseMode();
         RenderCpuLanguage();
+        RenderCoreLanguage();
         RenderActionShortcuts();
         RenderSaverLanguage();
         RenderPresetLanguage();
+        RenderMapLanguage();
         RenderHdrState();
         RenderGamepadState();
         RenderPcState();
@@ -194,6 +204,7 @@ internal sealed partial class MainWindow
             case Page.Output: RefreshOutputs(); break;
             case Page.Pc: RenderPcState(); break;
             case Page.Cpu: RenderCpuState(); break;
+            case Page.Cores: RefreshCorePage(); break;
             case Page.Gamepads: RefreshGamepads(); break;
             case Page.Settings: RefreshStartup(); break;
             case Page.Saver: RefreshSaver(); break;
@@ -311,6 +322,10 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (id is >= Control.MapPick and <= Control.MapSave)
+            return MapCommand(id, notification);
+        if (id >= Control.CoresOpen && id <= Control.CoresState)
+            return CoreCommand(id, notification);
         if (notification == 1 && id is Control.CpuDurationMode or Control.CpuUnits)
         {
             if (id == Control.CpuUnits && uint.TryParse(Read(Control.CpuValue), out uint entered))
@@ -359,7 +374,7 @@ internal sealed partial class MainWindow
         }
         if (notification != 0)
             return false;
-        if (id is >= Control.TabDisplays and <= Control.TabSaver)
+        if (id is >= Control.TabDisplays and <= Control.TabMaps)
         {
             ShowPage((Page)(id - Control.TabDisplays));
             return true;
@@ -390,7 +405,7 @@ internal sealed partial class MainWindow
             case Control.BlackCapture: BeginCapture(CommandTarget.BlackScreen); return true;
             case Control.BlackClear: Save(_settings.SetShortcut(CommandTarget.BlackScreen, null)); return true;
             case Control.SettingsExit:
-                if (MessageBox(Handle, UiText.Get(_presetDirty ? "SettingsConfirmExitDraft" : "SettingsConfirmExit"),
+                if (MessageBox(Handle, UiText.Get(_presetDirty || _mapDirty ? "SettingsConfirmExitDraft" : "SettingsConfirmExit"),
                     App.Name, 0x124) == 6)
                     _exit();
                 return true;
@@ -417,19 +432,20 @@ internal sealed partial class MainWindow
         }
     }
 
-    private void BeginCapture(CommandTarget target)
+    private void BeginCapture(CommandTarget target, bool output = false)
     {
-        bool cancel = _capturing && _captureTarget == target;
+        bool cancel = _capturing && _captureTarget == target && _recordOutput == output;
         StopCapture();
         if (cancel)
             return;
         _captureTarget = target;
+        _recordOutput = output;
         _capturing = true;
         _shortcutStatus = null;
         _captureId = ++_lastCaptureId;
-        _control.Capture(Handle, _captureId);
+        _control.Capture(Handle, _captureId, keyboardOnly: output);
         if (target != CommandTarget.Displays)
-            SetStatus("CaptureHint");
+            SetStatus(output ? "MapRecordHint" : "CaptureHint");
         RenderShortcut();
         RenderActionShortcuts();
     }
@@ -479,6 +495,7 @@ internal sealed partial class MainWindow
 
     private void RenderActionShortcuts()
     {
+        RenderMapRows();
         RenderRow(CommandTarget.CpuLimit, _settings.CpuShortcut, Control.CpuKey, Control.CpuCapture, Control.CpuClear);
         RenderOutputRow();
         RenderRow(CommandTarget.CycleOutput, _settings.CycleOutputShortcut, Control.CycleOutputKey, Control.CycleOutputCapture, Control.CycleOutputClear);
@@ -490,9 +507,9 @@ internal sealed partial class MainWindow
         RenderRow(CommandTarget.Preset, _draftShortcut, Control.PresetKey, Control.PresetCapture, Control.PresetClear);
     }
 
-    private void RenderRow(CommandTarget target, Shortcut? key, Control field, Control capture, Control clear)
+    private void RenderRow(CommandTarget target, Shortcut? key, Control field, Control capture, Control clear, bool output = false)
     {
-        bool waiting = _capturing && _captureTarget == target;
+        bool waiting = _capturing && _captureTarget == target && _recordOutput == output;
         Text(field, waiting ? UiText.Get("HotkeyWaiting") : key?.ToString() ?? UiText.Get("HotkeyNone"));
         Text(capture, UiText.Get(waiting ? "Cancel" : key is null ? "HotkeyAssign" : "HotkeyChange"));
         Text(clear, UiText.Get("ClearHotkey"));

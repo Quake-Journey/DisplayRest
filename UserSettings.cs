@@ -98,13 +98,20 @@ internal enum LanguagePreference { System, Russian, English }
 
 internal sealed record ScreenBinding(string Key, string Name, Shortcut Shortcut);
 
+internal sealed record KeyMap(Guid Id, string Name, Shortcut Input, Shortcut Output, bool Enabled)
+{
+    internal const int Limit = 10;
+    internal bool IsValid => Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name) && Name.Length <= RestPreset.MaxName &&
+        Input is { IsValid: true } && Output is { IsValid: true, IsGamepad: false };
+}
+
 internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse = true, bool WakeByKeyboard = true,
     LanguagePreference Language = LanguagePreference.System, bool CloseToTray = true, bool StartInTray = false,
     bool AutoUpdate = false, Shortcut? SleepShortcut = null, Shortcut? HdrShortcut = null,
     Shortcut? GamepadShortcut = null, string? HdrTarget = null, ulong GamepadTarget = 0,
     RestPreset[]? Presets = null, Shortcut? BlackScreenShortcut = null, int UpdateIntervalHours = 24,
     ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null,
-    CpuProfile? Cpu = null, Shortcut? CpuShortcut = null)
+    CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -119,6 +126,9 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
         var settings = JsonSerializer.Deserialize(File.ReadAllText(SettingsFile), SettingsJson.Default.UserSettings) ??
             throw new InvalidDataException("Файл параметров пуст.");
+        if (settings.Maps.Length > KeyMap.Limit || settings.Maps.Any(m => m is not { IsValid: true }) ||
+            settings.Maps.Select(m => m.Id).Distinct().Count() != settings.Maps.Length)
+            throw new InvalidDataException("Invalid keyboard mapping.");
         if (settings.Screens.Any(s => s is null || string.IsNullOrWhiteSpace(s.Key) ||
             string.IsNullOrWhiteSpace(s.Name) || s.Shortcut is not { IsValid: true }) ||
             settings.Screens.Select(s => s.Key).Distinct(DisplayOutput.Keys).Count() != settings.Screens.Length ||
@@ -141,6 +151,11 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     internal RestPreset[] PresetList => Presets ?? [];
 
     internal RestPreset? FindPreset(Guid id) => Array.Find(PresetList, preset => preset.Id == id);
+
+    [JsonIgnore]
+    internal KeyMap[] Maps => KeyMaps ?? [];
+
+    internal KeyMap? FindMap(Guid id) => Array.Find(Maps, m => m.Id == id);
 
     [JsonIgnore]
     internal ScreenBinding[] Screens => ScreenBindings ?? [];
@@ -193,6 +208,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         if (CycleOutputShortcut is { } cycle) yield return (cycle, new(CommandTarget.CycleOutput));
         if (GamepadMouseShortcut is { } mouse) yield return (mouse, new(CommandTarget.GamepadMouse));
         if (CpuShortcut is { } cpu) yield return (cpu, new(CommandTarget.CpuLimit));
+        foreach (var map in Maps)
+            if (map.Enabled) yield return (map.Input, new(CommandTarget.KeyMap, map.Id));
         foreach (var preset in PresetList)
             if (preset?.Shortcut is { } key)
                 yield return (key, new(CommandTarget.Preset, preset.Id));
@@ -242,4 +259,5 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(UserSettings))]
 [JsonSerializable(typeof(CpuSession))]
+[JsonSerializable(typeof(CoreRuleState))]
 internal partial class SettingsJson : JsonSerializerContext;

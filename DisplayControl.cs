@@ -10,7 +10,7 @@ using static DisplayRest.WindowsNative;
 
 namespace DisplayRest;
 
-internal sealed class DisplayControl : IDisposable
+internal sealed partial class DisplayControl : IDisposable
 {
     private const int RunAction = AppMessage + 1;
     private const int StopThread = AppMessage + 2;
@@ -35,6 +35,7 @@ internal sealed class DisplayControl : IDisposable
     internal event Action? GamepadMouseChanged;
     private nint _captureWindow;
     private long _captureId;
+    private bool _keyboardOnly;
     private bool _modifierOnly;
     private bool _off;
     private long _offRequestedUntil;
@@ -47,6 +48,7 @@ internal sealed class DisplayControl : IDisposable
 
     internal event Action<Shortcut, long>? ShortcutCaptured;
     internal event Action<CommandId>? CommandPressed;
+    internal event Action? MapSendFailed;
     internal event Action? BlackScreenDismissed;
     internal volatile bool BlackScreenVisible;
     internal event Action<bool>? DisplayChanged;
@@ -82,15 +84,16 @@ internal sealed class DisplayControl : IDisposable
     private static Dictionary<Shortcut, CommandId> Bindings(UserSettings settings) =>
         settings.Bindings().ToDictionary(binding => binding.Key, binding => binding.Command);
 
-    internal void Capture(nint window, long id = 0) =>
-        Post(() => SetCapture(window, id));
+    internal void Capture(nint window, long id = 0, bool keyboardOnly = false) =>
+        Post(() => SetCapture(window, id, keyboardOnly));
 
-    private void SetCapture(nint window, long id)
+    private void SetCapture(nint window, long id, bool keyboardOnly = false)
     {
         if (_captureWindow == window && _captureId == id)
             return;
         _captureWindow = window;
         _captureId = id;
+        _keyboardOnly = keyboardOnly;
         ConfigureGamepads();
     }
 
@@ -186,6 +189,7 @@ internal sealed class DisplayControl : IDisposable
         }
         finally
         {
+            StopMappedKeys();
             _gamepads?.Dispose();
             if (mouse != 0) UnhookWindowsHookEx(mouse);
             if (keyboard != 0) UnhookWindowsHookEx(keyboard);
@@ -204,6 +208,9 @@ internal sealed class DisplayControl : IDisposable
                 return 0;
             case StopThread:
                 PostQuitMessage(0);
+                return 0;
+            case TimerMessage when wParam == MapTimer:
+                PumpMappedKeys();
                 return 0;
             case WakeDisplays:
                 if (_wakeQueued)
@@ -362,7 +369,7 @@ internal sealed class DisplayControl : IDisposable
     private void GamepadSample(GamepadGesture gesture, GamepadButtons buttons)
     {
         bool capturing = _captureWindow != 0;
-        if (capturing && _captureWindow != GetForegroundWindow())
+        if (capturing && (_keyboardOnly || _captureWindow != GetForegroundWindow()))
         {
             gesture.Synchronize(buttons);
             return;
@@ -386,7 +393,12 @@ internal sealed class DisplayControl : IDisposable
 
     private void RunShortcut(CommandId command, long now, bool fromKeyboard = false)
     {
-        if (command.Target == CommandTarget.GamepadMouse)
+        if (command.Target == CommandTarget.KeyMap)
+        {
+            nint foreground = GetForegroundWindow();
+            Post(() => QueueMappedKeys(command.Preset, foreground));
+        }
+        else if (command.Target == CommandTarget.GamepadMouse)
             ChangeMouseMode();
         else if (command.Target != CommandTarget.Displays)
             _postToUi(() => CommandPressed?.Invoke(command));
@@ -400,6 +412,8 @@ internal sealed class DisplayControl : IDisposable
     {
         if (code == 0)
         {
+            if ((Marshal.ReadInt32(lParam, 8) & 0x10) != 0 && Marshal.ReadIntPtr(lParam, 16) == KeyOutput.Marker)
+                return CallNextHookEx(0, code, wParam, lParam);
             int key = Marshal.ReadInt32(lParam);
             if (key == Shortcut.ControlBreak)
             {
@@ -470,7 +484,7 @@ internal sealed class DisplayControl : IDisposable
             CompleteCapture(chord);
             block = true;
         }
-        else if (chord is { } && _bindings.TryGetValue(chord, out var command))
+        else if (chord is { } && _bindings.TryGetValue(chord, out var command) && !(IsOff && command.Target == CommandTarget.KeyMap))
         {
             RunShortcut(command, now, fromKeyboard: true);
             block = true;

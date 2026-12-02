@@ -17,7 +17,7 @@ internal sealed partial class MainWindow : IDisposable
         Language = 100, LanguageLabel, Heading, Intro, HotkeyTitle, Shortcut, Capture, Clear, ShortcutHint,
         ShortcutStatus, WakeTitle, MouseWake, KeyboardWake, WakeHint, TimerTitle, Scheme, AcLabel, DcLabel,
         Ac, Dc, Apply, TimerUnits, TimerStatus, CloseToTray, StartInTray, Startup, ToggleDisplay, Status, AutoUpdate,
-        TabDisplays = 150, TabPc, TabGamepads, TabPresets, TabSettings, TabSaver,
+        TabDisplays = 150, TabPc, TabGamepads, TabPresets, TabSettings, TabSaver, TabMaps,
         HdrHeading = 160, HdrPick, HdrRefresh, HdrRun, HdrState, HdrKey, HdrCapture, HdrClear,
         PcHeading = 180, PcIntro, PcStatus, PcKey, PcCapture, PcClear, PcRun,
         GamepadHeading = 200, GamepadIntro, GamepadPick, GamepadRefresh, GamepadRun, GamepadState,
@@ -33,7 +33,11 @@ internal sealed partial class MainWindow : IDisposable
         MouseModeTitle, MouseModeToggle, MouseModeHint, MouseModeKey, MouseModeCapture, MouseModeClear,
         CycleOutputTitle, CycleOutputRun, CycleOutputKey, CycleOutputCapture, CycleOutputClear,
         CpuOpen = 310, CpuHeading, CpuBack, CpuValueLabel, CpuValue, CpuUnits, CpuTimeLabel, CpuTime,
-        CpuTimeHint, CpuApply, CpuRestore, CpuState, CpuKeyLabel, CpuKey, CpuCapture, CpuClear, CpuDurationMode
+        CpuTimeHint, CpuApply, CpuRestore, CpuState, CpuKeyLabel, CpuKey, CpuCapture, CpuClear, CpuDurationMode,
+        CoresOpen = 340, CoresTitle, CoresBack, CoresAppsLabel, CoresApps, CoresAdd, CoresRemove,
+        CoresLabel, CoresList, CoresScan, CoresProposal, CoresEvidence, CoresApply, CoresRestore, CoresState,
+        MapHeading = 370, MapCount, MapPick, MapNew, MapDelete, MapNameLabel, MapName, MapEnabled,
+        MapInputLabel, MapInput, MapCapture, MapClear, MapOutputLabel, MapOutput, MapRecord, MapClearOutput, MapSave
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -70,10 +74,11 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _presetDirty || _editingTimer || SaverTimeEdited || _capturing || CpuEdited;
+    internal bool HasPendingEdits => _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || _capturing || CpuEdited || CoresEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
         Action<UserSettings> change, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
+        CoreRule coreRule, Action scheduleCoreRule, Action<Action> post,
         Action<CommandId, bool> execute, Action checkUpdates, Action minimize, Action close, Action exit)
     {
         _control = control;
@@ -81,6 +86,9 @@ internal sealed partial class MainWindow : IDisposable
         _displaysOff = displaysOff;
         _change = change;
         _cpu = cpu;
+        _coreRule = coreRule;
+        _scheduleCoreRule = scheduleCoreRule;
+        _post = post;
         _setCpu = setCpu;
         _execute = execute;
         _checkUpdates = checkUpdates;
@@ -178,8 +186,10 @@ internal sealed partial class MainWindow : IDisposable
         CreateSaverControls();
         CreatePcControls();
         CreateCpuControls();
+        CreateCoreControls();
         CreateGamepadControls();
         CreatePresetControls();
+        CreateMapControls();
         CreateSettingsControls();
         _buildingPage = null;
     }
@@ -219,6 +229,12 @@ internal sealed partial class MainWindow : IDisposable
 
     private nint? WindowMessage(nint window, int message, nint wParam, nint lParam)
     {
+        if (message == TimerMessage && wParam == 6)
+        {
+            KillTimer(window, 6);
+            CloseCorePickerForExit();
+            return 0;
+        }
         switch (message)
         {
             case PaintMessage:
@@ -271,11 +287,11 @@ internal sealed partial class MainWindow : IDisposable
                 RefreshSaver();
                 return 0;
             case SystemCommand when ((uint)wParam & 0xFFF0) == 0xF020: // SC_MINIMIZE
-                if (ConfirmDiscardDraft())
+                if (ConfirmDiscardDraft() && ConfirmMapDiscard())
                     _minimize();
                 return 0;
             case CloseMessage:
-                if (ConfirmDiscardDraft())
+                if (ConfirmDiscardDraft() && ConfirmMapDiscard())
                     _close();
                 return 0;
         }
@@ -339,7 +355,13 @@ internal sealed partial class MainWindow : IDisposable
         if (!_capturing || id != _captureId)
             return;
         var target = _captureTarget;
+        bool output = _recordOutput;
         StopCapture();
+        if (target == CommandTarget.KeyMap)
+        {
+            AcceptMapShortcut(shortcut, output);
+            return;
+        }
         if (target != CommandTarget.Displays)
         {
             AcceptActionShortcut(target, shortcut);
@@ -693,7 +715,7 @@ internal sealed partial class MainWindow : IDisposable
         int saved = SaveDC(item.Dc);
         var id = (Control)item.Id;
         bool primary = id == TabControl(_page) ||
-            ((id is Control.Apply or Control.PresetSave) && (item.State & 4) == 0);
+            ((id is Control.Apply or Control.PresetSave or Control.MapSave) && (item.State & 4) == 0);
         bool pressed = (item.State & 1) != 0, focused = (item.State & 0x10) != 0;
         var area = item.Area;
         FillRect(item.Dc, in area, _controlPages.ContainsKey(id) ? _panel : _background);
@@ -719,6 +741,7 @@ internal sealed partial class MainWindow : IDisposable
 
     public void Dispose()
     {
+        _coreScan?.Cancel();
         _initialized = false;
         if (_capturing)
             _control.Capture(0);

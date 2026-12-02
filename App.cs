@@ -40,6 +40,8 @@ internal sealed class App
     private AutomaticUpdate? _updates;
     private bool _runningActions;
     private readonly CpuLimit _cpu = new();
+    private readonly CoreRule _coreRule = new();
+    private string? _coreRuleError;
     private string? _lastCpuError;
 
     [STAThread]
@@ -99,6 +101,7 @@ internal sealed class App
             _control = control;
             _control.ShortcutCaptured += (shortcut, id) => _window?.AcceptShortcut(shortcut, id);
             _control.CommandPressed += command => Execute(command, confirm: false);
+            _control.MapSendFailed += () => ShowActionFailure(UiText.Get("MapSendFailed"));
             _control.GamepadMouseChanged += () => _window?.RenderMouseMode();
             _control.BlackScreenDismissed += CloseBlackScreen;
             _control.DisplayChanged += off =>
@@ -115,6 +118,7 @@ internal sealed class App
             {
                 ConfigureUpdateTimer();
                 PollCpu();
+                PollCoreRule();
                 if (!resume && !_settings.StartInTray)
                     OpenWindow();
                 if (resume)
@@ -179,6 +183,9 @@ internal sealed class App
             case 0x001E: // WM_TIMECHANGE
             case PowerBroadcast when wParam is 7 or 18: // Resume
                 PollCpu();
+                return 0;
+            case TimerMessage when wParam == 5:
+                PollCoreRule();
                 return 0;
             case 0x0016 when wParam != 0: // WM_ENDSESSION
                 Exit();
@@ -396,6 +403,7 @@ internal sealed class App
         try
         {
             _window ??= new MainWindow(_control, _settings, _displaysOff, _settingsError, UpdateSettings, _cpu, ChangeCpu,
+                _coreRule, ScheduleCoreRule, Post,
                 Execute, CheckUpdates,
                 minimize: DestroySettingsWindow, close: CloseSettingsWindow, exit: Exit);
             if (_updates is not null)
@@ -438,6 +446,25 @@ internal sealed class App
             ChangeCpu(null);
         else
             ScheduleCpu();
+    }
+
+    private void PollCoreRule()
+    {
+        try { _coreRule.Sync(); _coreRuleError = null; }
+        catch (Exception e) when (CoreRule.IsError(e))
+        {
+            string error = CoreRule.ErrorText(e);
+            if (_coreRuleError != error) ShowActionFailure(error);
+            _coreRuleError = error;
+        }
+        _window?.RenderCoreStatus();
+        ScheduleCoreRule();
+    }
+
+    private void ScheduleCoreRule()
+    {
+        if (_coreRule.Monitoring) SetTimer(_host.Handle, 5, 3000);
+        else KillTimer(_host.Handle, 5);
     }
 
     private bool ChangeCpu(CpuProfile? profile)
@@ -538,6 +565,7 @@ internal sealed class App
     private void Exit()
     {
         _exitRequested = true;
+        if (_window?.CloseCorePickerForExit() == true) return;
         PostQuitMessage(0);
     }
 }

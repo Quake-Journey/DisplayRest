@@ -1,5 +1,13 @@
 # PC Rest
 
+В **1.6** на вкладке **Привязки** можно сохранить до десяти правил. Введи название, в поле **Чем вызвать** запиши клавишу, сочетание клавиатуры или кнопки геймпада. В поле **Что отправить** нажми нужные клавиши на клавиатуре и сохрани правило. Например, для оверлея с горячей клавишей `Ctrl+O` укажи `D-pad ← + PS` на входе и `Ctrl+O` на выходе. Каждый бинд срабатывает один раз за нажатие, в том числе из трея. Несколько входов могут отправлять одинаковую комбинацию. Сними отметку **Правило включено** и сохрани, чтобы временно освободить бинд.
+
+В **1.52** открой **Компьютер → Ядра программ**, добавь EXE и щелчком выдели физические ядра, которые приложение должно обходить. **Определить по WHEA** читает сохранённые в журнале «Система» процессорные события 18 и 19 о сбоях TLB, кэша и внутренней чётности. Для каждого ядра показаны число записей, число за последние 30 дней и последняя дата. **Выбрать предложенные** добавляет ядра со свежими записями в черновик. **Применить** включает правило. Ошибки WHEA помогают выбрать кандидата для проверки, но сами по себе не подтверждают деградацию.
+
+Правило действует для программ твоего сеанса по полному пути к EXE. PC Rest проверяет работающие процессы сразу, а новые — раз в три секунды, в том числе в трее. При полном выходе уже применённая привязка сохраняется, проверка новых запусков возобновляется при следующем старте PC Rest. **Вернуть как было** отменяет правило и восстанавливает прежнюю привязку работающих процессов. Windows и драйверы продолжают использовать свои ядра. Поддерживается одна группа процессоров (до 64 логических CPU).
+
+Дочерние процессы могут унаследовать привязку от выбранного EXE. Если после отмены правила такой процесс продолжает обходить ядра, перезапусти его из программы с восстановленной привязкой. [Наследование привязки в Windows](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setprocessaffinitymask#remarks)
+
 PC Rest управляет дисплеями, системным сном и Bluetooth-геймпадами. Запускай `PCRest.exe`. Параметры DisplayRest подхватываются при запуске. [Релизы для Windows x64](https://github.com/Quake-Journey/DisplayRest/releases)
 
 В версии 1.5 открой **Дисплеи → Вывод на экран**. Вверху указано число подключённых экранов, ниже видны их названия и состояние. Выбери телевизор и назначь, например, `Back + A`, затем выбери монитор ПК и назначь `Back + Y`. Каждое сочетание выводит рабочий стол только на свой экран. Можно назначить и один бинд на **Экраны по кругу**. Он проходит по всем подключённым экранам в порядке списка, а если рабочий стол показан на нескольких экранах, начинает с первого. Отсоединённый экран с сохранённым биндом остаётся в списке и пропускается при переключении.
@@ -32,6 +40,14 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.6**, open **Mappings** to save up to ten separate rules. Name the rule, record a keyboard key, keyboard shortcut or controller chord as the trigger, then use the keyboard to record the keys to send. For example, map `D-pad ← + PS` to `Ctrl+O` for an overlay configured to use that hotkey. Save the rule. It fires once per press, including from the tray. Several triggers can send the same output. Clear **Rule enabled** and save to temporarily release the trigger.
+
+In **1.52**, open **Computer → Application cores**. Add application EXEs and select the physical cores to exclude. **Scan WHEA log** reads retained processor events 18 and 19 for local TLB, cache and internal parity errors. Rows show total reports, reports in the last 30 days and the latest date. **Select suggested cores** adds cores with recent reports to the draft. **Apply** enables the rule. WHEA identifies candidates for investigation and cannot by itself establish CPU degradation.
+
+PC Rest matches the full executable path in your Windows session, checks running processes immediately and checks new launches every three seconds while running, including in the tray. On full exit, existing process affinities stay in effect. Monitoring resumes when PC Rest next starts. **Restore previous settings** disables the rule and restores affinity for running processes. Windows and drivers keep their own scheduling. One processor group with up to 64 logical CPUs is supported.
+
+Child processes can inherit the selected executable's affinity. If a child still avoids those cores after you restore the rule, relaunch it from a parent with its original affinity. [Affinity inheritance in Windows](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setprocessaffinitymask#remarks)
 
 In version 1.51, open **Computer → CPU limit** to enter a maximum performance percentage or frequency in MHz. **Until manually restored** keeps the limit in the current Windows power plan across app exits and reboots. **Restore previous settings** restores the original AC and battery values even after you edit the limit. For a timed limit, enter the number of minutes. The timer runs in the tray and ends early when you fully exit PC Rest. A keyboard or gamepad shortcut toggles the last applied profile. Windows exposes these limits through its [processor performance](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-maxperformance) and [frequency](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-maxfrequency) settings.
 

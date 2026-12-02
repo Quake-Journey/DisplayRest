@@ -134,7 +134,7 @@ internal static class UpdateWorker
         var release = json.RootElement;
         var tag = release.GetProperty("tag_name").GetString();
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
-            tag is null || !tag.StartsWith('v') || !TryVersion(tag.AsSpan(1), out var next) || next <= current)
+            tag is null || !tag.StartsWith('v') || !TryVersion(tag.AsSpan(1), out var next) || ReleaseOrder(next) <= ReleaseOrder(current))
             return null;
 
         var assets = release.GetProperty("assets");
@@ -226,6 +226,10 @@ internal static class UpdateWorker
             Process.Start(AutomaticUpdate.StartInfo(target, "--resume-tray"))?.Dispose();
         return false;
     }
+
+    // Two published/displayed versions used a compact spelling for 1.5.x.
+    private static Version ReleaseOrder(Version version) => version is { Major: 1, Minor: 51 or 52, Build: 0, Revision: 0 }
+        ? new Version(1, 5, version.Minor - 50, 0) : version;
 
     private static bool TryVersion(ReadOnlySpan<char> text, out Version version)
     {
