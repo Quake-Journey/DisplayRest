@@ -77,14 +77,16 @@ internal static unsafe class DisplayOutput
         throw new Win32Exception(status);
     }
 
-    private static string PortKey(TargetInfo target)
+    internal static string AdapterKey(TargetInfo target)
     {
         var adapter = new AdapterName { Header = new Header { Type = 4, Size = (uint)sizeof(AdapterName),
             Adapter = target.Adapter } };
         if (DisplayConfigGetDeviceInfo(&adapter) == 0 && adapter.DevicePath[0] != '\0')
-            return $"port:{new string(adapter.DevicePath)}:{target.Id}";
-        return $"session:{target.Adapter.High:X8}{target.Adapter.Low:X8}:{target.Id}";
+            return $"port:{new string(adapter.DevicePath)}";
+        return $"session:{target.Adapter.High:X8}{target.Adapter.Low:X8}";
     }
+
+    private static string PortKey(TargetInfo target) => $"{AdapterKey(target)}:{target.Id}";
 
     private static PathInfo[] ReadPaths(uint flags)
     {

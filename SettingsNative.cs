@@ -60,6 +60,8 @@ internal static partial class WindowsNative
     internal static extern bool SetWindowText(nint window, string text);
     [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
     internal static extern int GetWindowText(nint window, StringBuilder text, int capacity);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern int GetWindowTextLengthW(nint window);
     [DllImport("user32.dll")]
     internal static extern bool EnableWindow(nint window, bool enabled);
     [DllImport("user32.dll")]

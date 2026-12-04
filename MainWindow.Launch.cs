@@ -1,0 +1,262 @@
+using System;
+using System.IO;
+using System.Linq;
+using static DisplayRest.WindowsNative;
+
+namespace DisplayRest;
+
+internal sealed partial class MainWindow
+{
+    private Guid _launchId;
+    private string? _launchMonitor, _launchMonitorName;
+    private int _launchGeneration;
+    private Shortcut? _launchShortcut;
+    private bool _launchDirty;
+    private DualDisplay.Device[] _launchDevices = [];
+    private readonly FormatChoices _launchFormats = new();
+    private string? _launchError;
+
+    private void CreateLaunchControls()
+    {
+        _buildingPage = Page.Launch;
+        Label(Control.LaunchHeading, 22, 101, 398, 39, Ink, _heading);
+        Button(Control.ToggleOpen, 424, 102, 206);
+        CreateModeHeader(Control.LaunchMonitorLabel, Control.LaunchMonitor, Control.LaunchSourceLabel, Control.LaunchSource,
+            Control.LaunchRefresh, Control.LaunchState);
+        AddCombo(Control.LaunchPick, 40, 277, 335);
+        Button(Control.LaunchNew, 386, 271, 105);
+        Button(Control.LaunchDelete, 502, 271, 108);
+        Label(Control.LaunchNameLabel, 40, 315, 570, 19, Ink, _normal, Panel);
+        EditAt(Control.LaunchName, 40, 336, 570, 26, 90);
+        Label(Control.LaunchPathLabel, 40, 371, 570, 19, Ink, _normal, Panel);
+        EditAt(Control.LaunchPath, 40, 393, 445, 27, 32767);
+        Button(Control.LaunchBrowse, 495, 390, 115);
+        Label(Control.LaunchGameLabel, 40, 437, 276, 20, Ink, _normal, Panel);
+        Label(Control.LaunchHomeLabel, 332, 437, 278, 20, Ink, _normal, Panel);
+        AddModePicker(LaunchGamePicker, 40, 460);
+        AddModePicker(LaunchHomePicker, 332, 460);
+        Label(Control.LaunchKeyLabel, 40, 497, 570, 22, Ink, _normal, Panel);
+        AddShortcutRow(Control.LaunchKey, Control.LaunchCapture, Control.LaunchClear, 524);
+        Label(Control.LaunchArgsLabel, 40, 570, 92, 22, Ink, _normal, Panel);
+        EditAt(Control.LaunchArgs, 134, 566, 363, 27, 32767);
+        SendMessage(_controls[Control.LaunchArgs], 0x00CF, 1); // EM_SETREADONLY
+        Button(Control.LaunchCopy, 505, 562, 105);
+        Button(Control.LaunchSave, 40, 602, 165);
+        Button(Control.LaunchRun, 216, 602, 165);
+        Button(Control.LaunchLink, 392, 602, 218);
+    }
+
+    private void RenderLaunchLanguage()
+    {
+        SetLabels((Control.LaunchHeading, "LaunchHeading"), (Control.LaunchMonitorLabel, "LaunchMonitor"), (Control.LaunchRefresh, "Refresh"),
+            (Control.LaunchNew, "PresetNew"), (Control.LaunchDelete, "PresetDelete"), (Control.LaunchNameLabel, "PresetName"),
+            (Control.LaunchPathLabel, "LaunchPath"), (Control.LaunchBrowse, "LaunchBrowse"), (Control.LaunchGameLabel, "LaunchGameMode"),
+            (Control.LaunchHomeLabel, "LaunchHomeMode"), (Control.LaunchKeyLabel, "IdleKeyLabel"),
+            (Control.LaunchSave, "LaunchSave"), (Control.LaunchRun, "PresetRun"), (Control.LaunchLink, "LaunchLink"),
+            (Control.LaunchArgsLabel, "LaunchArgs"), (Control.LaunchCopy, "LaunchCopy"), (Control.LaunchSourceLabel, "ModeSource"));
+        SetTips((Control.TabLaunch, "LaunchTip"), (Control.LaunchMonitor, "LaunchMonitorTip"), (Control.LaunchRefresh, "RefreshTip"),
+            (Control.LaunchPick, "LaunchPickTip"), (Control.LaunchNew, "LaunchNewTip"), (Control.LaunchDelete, "LaunchDeleteTip"),
+            (Control.LaunchName, "LaunchNameTip"), (Control.LaunchPath, "LaunchPathTip"), (Control.LaunchBrowse, "LaunchPathTip"),
+            (Control.LaunchGame, "LaunchGameTip"), (Control.LaunchHome, "LaunchHomeTip"), (Control.LaunchSave, "LaunchSaveTip"),
+            (Control.LaunchRun, "LaunchTip"), (Control.LaunchArgs, "LaunchArgsTip"), (Control.LaunchCopy, "LaunchCopyTip"),
+            (Control.LaunchSource, "ModeSourceTip"));
+        SetModePickerTips(LaunchGamePicker, LaunchHomePicker);
+        RenderLaunchList();
+        RenderLaunchDevices();
+    }
+
+    private void RenderLaunchList()
+    {
+        FillCombo(Control.LaunchPick, _settings.Launches.Select(p => p.Name).Prepend(UiText.Get("LaunchNewEntry")),
+            Array.FindIndex(_settings.Launches, p => p.Id == _launchId) + 1);
+        EnableWindow(_controls[Control.LaunchDelete], _launchId != Guid.Empty);
+        RenderLaunchCommand();
+    }
+
+    private string LaunchName()
+    {
+        string name = Read(Control.LaunchName).Trim();
+        return name.Length > 0 ? name : Path.GetFileNameWithoutExtension(LaunchFile());
+    }
+
+    private string LaunchFile() => Environment.ExpandEnvironmentVariables(Read(Control.LaunchPath).Trim().Trim('"'));
+
+    private void RenderLaunchCommand()
+    {
+        string name = LaunchName();
+        string arguments = LaunchProfile.CommandArguments(name.Length == 0 ? UiText.Get("LaunchNamePlaceholder") : name);
+        if (Read(Control.LaunchArgs) != arguments) Text(Control.LaunchArgs, arguments);
+        SetTip(Control.LaunchLink, UiText.Get("LaunchLinkTip", "PCRest.exe " + arguments));
+    }
+
+    private DualDisplay.Device? LaunchDevice => Array.Find(_launchDevices, d => DisplayOutput.Keys.Equals(d.Key, _launchMonitor));
+
+    private void RenderLaunchDevices()
+    {
+        FillMonitorChoices(Control.LaunchMonitor, _launchDevices, _launchMonitor, _launchMonitorName);
+        RenderModeChoices(_launchFormats, LaunchDevice, Control.LaunchSource, LaunchHomePicker, LaunchGamePicker,
+            Control.LaunchState, _launchError);
+        foreach (var id in new[] { Control.LaunchHome, Control.LaunchGame, Control.LaunchSave, Control.LaunchRun })
+            EnableWindow(_controls[id], _launchFormats.Selected != null);
+        EnableLaunchLink();
+    }
+
+    private void ReadLaunchDevices()
+    {
+        int generation = ++_launchGeneration;
+        _launchFormats.Update([]);
+        _launchError = null;
+        RenderLaunchDevices();
+        ReadMonitorFormats(_launchMonitor, (devices, device, catalogs, error) =>
+        {
+            if (generation != _launchGeneration) return;
+            _launchDevices = devices;
+            if (device != null) { _launchMonitor = device.Key; _launchMonitorName = device.Name; }
+            _launchFormats.Update(catalogs);
+            _launchError = error;
+            RenderLaunchDevices();
+        });
+    }
+
+    private void LoadLaunch(LaunchProfile? profile)
+    {
+        StopCapture();
+        bool updating = _updating;
+        _updating = true;
+        _launchId = profile?.Id ?? Guid.Empty;
+        _launchMonitor = profile?.Monitor;
+        _launchMonitorName = profile?.MonitorName;
+        _launchFormats.Load(profile?.Home ?? default, profile?.Game ?? default);
+        _launchShortcut = profile?.Shortcut;
+        Text(Control.LaunchName, profile?.Name ?? "");
+        Text(Control.LaunchPath, profile?.Executable ?? "");
+        _launchDirty = false;
+        _updating = updating;
+        RenderLaunchList();
+        RenderActionShortcuts();
+        ReadLaunchDevices();
+    }
+
+    private bool ConfirmLaunchDiscard() => (!_launchDirty || MessageBox(Handle, UiText.Get("LaunchDiscard"), App.Name, 0x124) == 6);
+
+    private bool LaunchKeyAvailable(Shortcut key) => FormatKeyAvailable(key, new(CommandTarget.Launch, _launchId));
+
+    private bool FormatKeyAvailable(Shortcut key, CommandId owner)
+    {
+        if (ReportConflict(key, owner, false)) return false;
+        if (HotkeyRegistration.Check(Handle, key) != HotkeyCheck.InUse) return true;
+        ReportAction(UiText.Get("HotkeyBusy", key), true);
+        return false;
+    }
+
+    private LaunchProfile? SaveLaunch()
+    {
+        if (_launchFormats.Selected is not { } catalog || LaunchDevice is not { } device ||
+            !catalog.Modes.Contains(_launchFormats.First) || !catalog.Modes.Contains(_launchFormats.Second))
+        { SetStatus("LaunchUnavailable", true); return null; }
+        string file = LaunchFile();
+        if (!Path.IsPathFullyQualified(file) || !string.Equals(Path.GetExtension(file), ".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+        { ReportAction(UiText.Get("LaunchFileMissing", file), true); return null; }
+        string name = LaunchName();
+        if (!UniqueLaunchName(name)) return null;
+        if (_launchShortcut != null && !LaunchKeyAvailable(_launchShortcut)) return null;
+        var profile = new LaunchProfile(_launchId == Guid.Empty ? Guid.NewGuid() : _launchId, name, device.Key,
+            device.Name, _launchFormats.First, _launchFormats.Second, file, _launchShortcut);
+        if (_settings.FindLaunch(profile.Id) != profile)
+        {
+            var all = _settings.Launches;
+            if (!Save(_settings with { LaunchProfiles = _launchId == Guid.Empty ? [.. all, profile] : all.Select(p => p.Id == _launchId ? profile : p).ToArray() }))
+                return null;
+        }
+        _launchId = profile.Id;
+        Text(Control.LaunchName, name);
+        Text(Control.LaunchPath, file);
+        _launchDirty = false;
+        RenderLaunchList();
+        return profile;
+    }
+
+    private bool UniqueLaunchName(string name)
+    {
+        if (!_settings.Launches.Any(p => p.Id != _launchId && p.MatchesName(name))) return true;
+        ReportAction(UiText.Get("LaunchNameAmbiguous", name), true);
+        return false;
+    }
+
+    private void EnableLaunchLink() => EnableWindow(_controls[Control.LaunchLink],
+        _launchFormats.Selected != null || (!_launchDirty && _launchId != Guid.Empty));
+
+    private void CreateLaunchLink()
+    {
+        var profile = _settings.FindLaunch(_launchId);
+        if (_launchDirty || profile == null) profile = SaveLaunch();
+        else if (!UniqueLaunchName(profile.Name)) return;
+        if (profile == null) return;
+        string path = TaskbarMenu.CreateProfileShortcut(profile, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        ReportAction(UiText.Get("LaunchLinkCreated", path), false);
+    }
+
+    private bool LaunchCommand(Control id, uint notification)
+    {
+        if (notification == 0x300 && id is Control.LaunchName or Control.LaunchPath)
+        {
+            _launchDirty = true;
+            RenderLaunchCommand();
+            EnableLaunchLink();
+            return true;
+        }
+        if (notification == 1)
+        {
+            int index = ComboIndex(id);
+            if (id == Control.LaunchPick)
+            {
+                if (ConfirmLaunchDiscard()) LoadLaunch(_settings.Launches.ElementAtOrDefault(index - 1));
+                else RenderLaunchList();
+            }
+            else if (id == Control.LaunchMonitor && _launchDevices.ElementAtOrDefault(index) is { } device && !DisplayOutput.Keys.Equals(_launchMonitor, device.Key))
+            {
+                _launchMonitor = device.Key; _launchMonitorName = device.Name;
+                _launchFormats.Load();
+                _launchDirty = true;
+                ReadLaunchDevices();
+            }
+            else if ((id == Control.LaunchSource && _launchFormats.SelectSource(index)) ||
+                ChooseFormat(id, index, LaunchHomePicker, _launchFormats, true) ||
+                ChooseFormat(id, index, LaunchGamePicker, _launchFormats, false))
+            {
+                _launchDirty = true;
+                RenderLaunchDevices();
+            }
+            return true;
+        }
+        if (notification != 0) return false;
+        try
+        {
+            switch (id)
+            {
+                case Control.LaunchRefresh: ReadLaunchDevices(); break;
+                case Control.LaunchNew: if (ConfirmLaunchDiscard()) LoadLaunch(null); break;
+                case Control.LaunchDelete:
+                    if (_settings.FindLaunch(_launchId) is { } saved && MessageBox(Handle, UiText.Get("LaunchDeleteConfirm", saved.Name), App.Name, 0x124) == 6 &&
+                        Save(_settings with { LaunchProfiles = _settings.Launches.Where(p => p.Id != _launchId).ToArray() })) LoadLaunch(null);
+                    break;
+                case Control.LaunchBrowse:
+                    if (PickExecutable() is { } path) Text(Control.LaunchPath, path);
+                    break;
+                case Control.LaunchCapture: BeginCapture(CommandTarget.Launch); break;
+                case Control.LaunchClear: StopCapture(); _launchShortcut = null; _launchDirty = true; RenderActionShortcuts(); break;
+                case Control.LaunchSave: if (SaveLaunch() != null) SetStatus("SettingsSaved"); break;
+                case Control.LaunchRun: if (SaveLaunch() is { } p) _execute(new(CommandTarget.Launch, p.Id), true); break;
+                case Control.LaunchLink: CreateLaunchLink(); break;
+                case Control.LaunchCopy:
+                    nint edit = _controls[Control.LaunchArgs];
+                    SendMessage(edit, 0x00B1, 0, -1); // EM_SETSEL
+                    SendMessage(edit, 0x0301); // WM_COPY
+                    break;
+                default: return false;
+            }
+        }
+        catch (Exception e) { ReportAction(LaunchProfile.Error(e), true); }
+        return true;
+    }
+}

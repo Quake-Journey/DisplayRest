@@ -10,7 +10,7 @@ internal enum RestAction
     SingleOutput = 64, CycleOutput = 128
 }
 internal enum HdrMode { Toggle, On, Off }
-internal enum CommandTarget { Displays, Sleep, Hdr, Gamepads, Preset, BlackScreen, SingleOutput, CycleOutput, GamepadMouse, CpuLimit, KeyMap, PauseIdleSleep }
+internal enum CommandTarget { Displays, Sleep, Hdr, Gamepads, Preset, BlackScreen, SingleOutput, CycleOutput, GamepadMouse, CpuLimit, KeyMap, PauseIdleSleep, Launch, ToggleFormat }
 
 internal readonly record struct CommandId(CommandTarget Target, Guid Preset = default, string? Screen = null)
 {
@@ -27,6 +27,8 @@ internal readonly record struct CommandId(CommandTarget Target, Guid Preset = de
         CommandTarget.CpuLimit => UiText.Get("CpuTitle"),
         CommandTarget.PauseIdleSleep => UiText.Get("IdlePause"),
         CommandTarget.KeyMap => settings.FindMap(Preset)?.Name ?? UiText.Get("MapHeading"),
+        CommandTarget.Launch => settings.FindLaunch(Preset)?.Name ?? UiText.Get("TabLaunch"),
+        CommandTarget.ToggleFormat => UiText.Get("FormatBinding", settings.FindToggle(Screen)?.Name),
         _ => settings.FindPreset(Preset)?.Name ?? UiText.Get("TabPresets")
     };
 }

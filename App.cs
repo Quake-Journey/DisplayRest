@@ -48,6 +48,9 @@ internal sealed class App
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length != 0 && (args[0].Equals(LaunchProfile.ExecuteOption, StringComparison.OrdinalIgnoreCase) ||
+            args is ["--launch-profile" or "--toggle-monitor", _]))
+            return LaunchProfile.Run(args);
         if (args is ["--check-update"])
             return UpdateWorker.Check();
         if (args.Length != 0 && args[0] == "--update-worker")
@@ -242,6 +245,12 @@ internal sealed class App
     {
         if (_exitRequested)
             return;
+        if (command.Target is CommandTarget.Launch or CommandTarget.ToggleFormat)
+        {
+            try { LaunchProfile.Start(command); }
+            catch (Exception e) when (e is Win32Exception or IOException) { ShowActionFailure(e.Message); }
+            return;
+        }
         if (command.Target == CommandTarget.CpuLimit)
         {
             ChangeCpu(_cpu.Current == null ? _settings.Cpu ?? new CpuProfile() : null);

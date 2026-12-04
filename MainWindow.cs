@@ -17,7 +17,7 @@ internal sealed partial class MainWindow : IDisposable
         Language = 100, LanguageLabel, Heading, Intro, HotkeyTitle, Shortcut, Capture, Clear, ShortcutHint,
         ShortcutStatus, WakeTitle, MouseWake, KeyboardWake, WakeHint, TimerTitle, Scheme, AcLabel, DcLabel,
         Ac, Dc, Apply, TimerUnits, TimerStatus, CloseToTray, StartInTray, Startup, ToggleDisplay, Status, AutoUpdate,
-        TabDisplays = 150, TabPc, TabGamepads, TabPresets, TabSettings, TabSaver, TabMaps,
+        TabDisplays = 150, TabPc, TabGamepads, TabPresets, TabSettings, TabSaver, TabMaps, TabLaunch,
         HdrHeading = 160, HdrPick, HdrRefresh, HdrRun, HdrState, HdrKey, HdrCapture, HdrClear,
         PcHeading = 180, PcIntro, PcStatus, PcKey, PcCapture, PcClear, PcRun,
         GamepadHeading = 200, GamepadIntro, GamepadPick, GamepadRefresh, GamepadRun, GamepadState,
@@ -39,7 +39,15 @@ internal sealed partial class MainWindow : IDisposable
         MapHeading = 370, MapCount, MapPick, MapNew, MapDelete, MapNameLabel, MapName, MapEnabled,
         MapInputLabel, MapInput, MapCapture, MapClear, MapOutputLabel, MapOutput, MapRecord, MapClearOutput, MapSave,
         StorageLabel = 405, StoragePick, StoragePath, ProjectLink,
-        IdleTitle = 420, IdleToggle, IdleStatus, IdleRepeatLabel, IdleRepeat, IdleApply, IdleKeyLabel, IdleKey, IdleCapture, IdleClear
+        IdleTitle = 420, IdleToggle, IdleStatus, IdleRepeatLabel, IdleRepeat, IdleApply, IdleKeyLabel, IdleKey, IdleCapture, IdleClear,
+        LaunchHeading = 440, LaunchMonitorLabel, LaunchMonitor, LaunchRefresh, LaunchState, LaunchPick, LaunchNew, LaunchDelete,
+        LaunchNameLabel, LaunchName, LaunchPathLabel, LaunchPath, LaunchBrowse, LaunchHomeLabel, LaunchHome, LaunchGameLabel, LaunchGame,
+        LaunchKeyLabel, LaunchKey, LaunchCapture, LaunchClear, LaunchSave, LaunchRun, LaunchLink, ToggleOpen,
+        LaunchArgsLabel, LaunchArgs, LaunchCopy, LaunchSourceLabel, LaunchSource,
+        LaunchHomeResolution, LaunchHomeRate, LaunchGameResolution, LaunchGameRate,
+        ToggleHeading = 480, ToggleBack, ToggleMonitorLabel, ToggleMonitor, ToggleRefresh, ToggleState, ToggleFirstLabel, ToggleFirst,
+        ToggleSecondLabel, ToggleSecond, ToggleKeyLabel, ToggleKey, ToggleCapture, ToggleClear, ToggleSave, ToggleRun,
+        ToggleSourceLabel, ToggleSource, ToggleFirstResolution, ToggleFirstRate, ToggleSecondResolution, ToggleSecondRate
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -77,7 +85,7 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited;
+    internal bool HasPendingEdits => _toggleDirty || _launchDirty || _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
         Action<UserSettings> change, Action<UserSettings, bool> switchProfile, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
@@ -194,6 +202,8 @@ internal sealed partial class MainWindow : IDisposable
         CreateGamepadControls();
         CreatePresetControls();
         CreateMapControls();
+        CreateLaunchControls();
+        CreateToggleControls();
         CreateSettingsControls();
         _buildingPage = null;
     }
@@ -271,7 +281,7 @@ internal sealed partial class MainWindow : IDisposable
                 return 0;
             case 0x007E when _initialized: // WM_DISPLAYCHANGE
             case 0x0219 when _initialized && wParam == 7: // WM_DEVICECHANGE, DBT_DEVNODES_CHANGED
-                if (_page is Page.Displays or Page.Output)
+                if (_page is Page.Displays or Page.Output or Page.Launch or Page.Toggle)
                     SetTimer(window, 4, 300);
                 return 0;
             case TimerMessage when wParam == 4:
@@ -280,6 +290,10 @@ internal sealed partial class MainWindow : IDisposable
                     RefreshHdr();
                 else if (_page == Page.Output)
                     RefreshOutputs();
+                else if (_page == Page.Launch)
+                    ReadLaunchDevices();
+                else if (_page == Page.Toggle)
+                    ReadToggleDevices();
                 return 0;
             case ActivateMessage:
                 if (((uint)wParam & 0xFFFF) == 0)
@@ -296,11 +310,11 @@ internal sealed partial class MainWindow : IDisposable
                 RefreshSaver();
                 return 0;
             case SystemCommand when ((uint)wParam & 0xFFF0) == 0xF020: // SC_MINIMIZE
-                if (ConfirmDiscardDraft() && ConfirmMapDiscard())
+                if (ConfirmDiscardDraft() && ConfirmMapDiscard() && ConfirmLaunchDiscard() && ConfirmToggleDiscard())
                     _minimize();
                 return 0;
             case CloseMessage:
-                if (ConfirmDiscardDraft() && ConfirmMapDiscard())
+                if (ConfirmDiscardDraft() && ConfirmMapDiscard() && ConfirmLaunchDiscard() && ConfirmToggleDiscard())
                     _close();
                 return 0;
         }
@@ -366,6 +380,21 @@ internal sealed partial class MainWindow : IDisposable
         var target = _captureTarget;
         bool output = _recordOutput;
         StopCapture();
+        if (target == CommandTarget.ToggleFormat)
+        {
+            if (FormatKeyAvailable(shortcut, new(target, Screen: _toggleMonitor)))
+            {
+                _toggleShortcut = shortcut;
+                _toggleDirty = true;
+                RenderActionShortcuts();
+            }
+            return;
+        }
+        if (target == CommandTarget.Launch)
+        {
+            if (LaunchKeyAvailable(shortcut)) { _launchShortcut = shortcut; _launchDirty = true; RenderActionShortcuts(); }
+            return;
+        }
         if (target == CommandTarget.KeyMap)
         {
             AcceptMapShortcut(shortcut, output);
@@ -648,26 +677,29 @@ internal sealed partial class MainWindow : IDisposable
 
     private void SetTips(params (Control Id, string Key)[] tips)
     {
+        foreach (var (id, key) in tips)
+            SetTip(id, UiText.Get(key));
+    }
+
+    private void SetTip(Control id, string text)
+    {
         if (_tips == 0)
             return;
-        foreach (var (id, key) in tips)
+        var tool = new ToolInfo
         {
-            var tool = new ToolInfo
-            {
-                Size = (uint)Marshal.SizeOf<ToolInfo>(),
-                Flags = 0x11, // TTF_IDISHWND | TTF_SUBCLASS
-                Window = Handle,
-                Id = _controls[id],
-                Text = Marshal.StringToHGlobalUni(UiText.Get(key))
-            };
-            if (_tipText.Remove(id, out var old))
-            {
-                SendTool(_tips, 0x0433, 0, in tool); // TTM_DELTOOLW
-                Marshal.FreeHGlobal(old);
-            }
-            SendTool(_tips, 0x0432, 0, in tool); // TTM_ADDTOOLW
-            _tipText.Add(id, tool.Text);
+            Size = (uint)Marshal.SizeOf<ToolInfo>(),
+            Flags = 0x11, // TTF_IDISHWND | TTF_SUBCLASS
+            Window = Handle,
+            Id = _controls[id],
+            Text = Marshal.StringToHGlobalUni(text)
+        };
+        if (_tipText.Remove(id, out var old))
+        {
+            SendTool(_tips, 0x0433, 0, in tool); // TTM_DELTOOLW
+            Marshal.FreeHGlobal(old);
         }
+        SendTool(_tips, 0x0432, 0, in tool); // TTM_ADDTOOLW
+        _tipText.Add(id, tool.Text);
     }
 
     private bool IsChecked(Control id) => SendMessage(_controls[id], ButtonGetCheck) == 1;
@@ -678,7 +710,7 @@ internal sealed partial class MainWindow : IDisposable
 
     private static string ReadText(nint window)
     {
-        var text = new StringBuilder(512);
+        var text = new StringBuilder(GetWindowTextLengthW(window) + 1);
         GetWindowText(window, text, text.Capacity);
         return text.ToString();
     }
@@ -724,7 +756,7 @@ internal sealed partial class MainWindow : IDisposable
         int saved = SaveDC(item.Dc);
         var id = (Control)item.Id;
         bool primary = id == TabControl(_page) ||
-            ((id is Control.Apply or Control.PresetSave or Control.MapSave) && (item.State & 4) == 0);
+            ((id is Control.Apply or Control.PresetSave or Control.MapSave or Control.LaunchSave or Control.ToggleSave) && (item.State & 4) == 0);
         bool pressed = (item.State & 1) != 0, focused = (item.State & 0x10) != 0;
         var area = item.Area;
         FillRect(item.Dc, in area, _controlPages.ContainsKey(id) ? _panel : _background);

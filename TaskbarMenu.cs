@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace DisplayRest;
@@ -13,6 +15,37 @@ internal static unsafe class TaskbarMenu
     private static readonly Guid CollectionClass = new("2d3468c1-36a7-43b6-ac24-d3f02fd9607a");
     private static readonly Guid ObjectCollection = new("5632b1a4-e38a-400a-928a-d4cd63230295");
     private static readonly Guid ObjectArray = new("92ca9dcd-5622-4bba-a805-5e9f541bd8c9");
+
+    internal static string CreateProfileShortcut(LaunchProfile profile, string directory)
+    {
+        int apartment = CoInitializeEx(0, 2);
+        if (apartment != unchecked((int)0x80010106)) Marshal.ThrowExceptionForHR(apartment);
+        nint link = 0, file = 0;
+        try
+        {
+            Marshal.ThrowExceptionForHR(CoCreateInstance(in ShellLinkClass, 0, 1, in ShellLink, out link));
+            Marshal.ThrowExceptionForHR(StringMethod(link, 20, Environment.ProcessPath!));
+            Marshal.ThrowExceptionForHR(StringMethod(link, 11, LaunchProfile.CommandArguments(profile.Name)));
+            Marshal.ThrowExceptionForHR(StringMethod(link, 7, profile.Name));
+            var persistFile = new Guid("0000010b-0000-0000-c000-000000000046");
+            Marshal.ThrowExceptionForHR(Query(link, in persistFile, out file));
+            string title = "PC Rest - " + string.Concat(profile.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd(' ', '.');
+            for (int i = 1; ; i++)
+            {
+                string path = Path.Combine(directory, title + (i == 1 ? "" : $" ({i})") + ".lnk");
+                try { using var reserve = new FileStream(path, FileMode.CreateNew, FileAccess.Write); }
+                catch (IOException e) when ((e.HResult & 0xFFFF) is 80 or 183) { continue; }
+                try
+                {
+                    fixed (char* name = path)
+                        Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, char*, int, int>)Table(file)[6])(file, name, 1));
+                    return path;
+                }
+                catch { File.Delete(path); throw; }
+            }
+        }
+        finally { Release(file); Release(link); if (apartment >= 0) CoUninitialize(); }
+    }
 
     internal static bool SetExitTask(string appId, string title)
     {

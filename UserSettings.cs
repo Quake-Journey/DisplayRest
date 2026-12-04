@@ -112,7 +112,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     RestPreset[]? Presets = null, Shortcut? BlackScreenShortcut = null, int UpdateIntervalHours = 24,
     ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null,
     CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null,
-    Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat)
+    Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat, LaunchProfile[]? LaunchProfiles = null,
+    FormatToggle[]? FormatToggles = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -123,6 +124,11 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
     internal static UserSettings Validate(UserSettings settings)
     {
+        if (settings.Launches.Any(p => p is not { Valid: true }) || settings.Launches.Select(p => p.Id).Distinct().Count() != settings.Launches.Length)
+            throw new InvalidDataException("Invalid display launch profile.");
+        if (settings.Toggles.Any(t => t is not { Valid: true }) ||
+            settings.Toggles.Select(t => t.Monitor).Distinct(DisplayOutput.Keys).Count() != settings.Toggles.Length)
+            throw new InvalidDataException("Invalid monitor format toggle.");
         if (settings.IdleRepeatSeconds is < 1 or > MaxIdleRepeat)
             settings = settings with { IdleRepeatSeconds = DefaultIdleRepeat };
         if (settings.Maps.Length > KeyMap.Limit || settings.Maps.Any(m => m is not { IsValid: true }) ||
@@ -210,6 +216,10 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         if (GamepadMouseShortcut is { } mouse) yield return (mouse, new(CommandTarget.GamepadMouse));
         if (CpuShortcut is { } cpu) yield return (cpu, new(CommandTarget.CpuLimit));
         if (IdlePauseShortcut is { } idle) yield return (idle, new(CommandTarget.PauseIdleSleep));
+        foreach (var profile in Launches)
+            if (profile.Shortcut is { } key) yield return (key, new(CommandTarget.Launch, profile.Id));
+        foreach (var toggle in Toggles)
+            if (toggle.Shortcut is { } key) yield return (key, new(CommandTarget.ToggleFormat, Screen: toggle.Monitor));
         foreach (var map in Maps)
             if (map.Enabled) yield return (map.Input, new(CommandTarget.KeyMap, map.Id));
         foreach (var preset in PresetList)
@@ -226,6 +236,10 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     }
 
     internal void Save() => ProfileStore.Change(p => p.Settings = this);
+    internal LaunchProfile[] Launches => LaunchProfiles ?? [];
+    internal LaunchProfile? FindLaunch(Guid id) => Array.Find(Launches, profile => profile.Id == id);
+    internal FormatToggle[] Toggles => FormatToggles ?? [];
+    internal FormatToggle? FindToggle(string? key) => Array.Find(Toggles, t => DisplayOutput.Keys.Equals(t.Monitor, key));
 
     internal static string StartupCommand => $"\"{Environment.ProcessPath}\" --tray";
 
@@ -247,6 +261,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(UserSettings))]
+[JsonSerializable(typeof(DriverMode))]
 [JsonSerializable(typeof(CpuSession))]
 [JsonSerializable(typeof(CoreRuleState))]
 [JsonSerializable(typeof(ProfileDocument))]

@@ -1,5 +1,19 @@
 # PC Rest
 
+В **1.7** сохранённый игровой профиль запускается по имени из командной строки, в том числе при закрытом PC Rest.
+
+~~~cmd
+PCRest.exe -execute game-profile "Q2PRO-X"
+~~~
+
+На вкладке **Игры** выбери профиль и нажми **Ярлык на рабочем столе**. PC Rest подставит путь к своей копии и название профиля. При наведении на кнопку видна команда для этого профиля. Для запуска из серверного браузера укажи в нём путь к PCRest.exe и вставь текст из поля **Аргументы**. Кнопка **Копировать** переносит этот текст в буфер обмена. Имена сравниваются без учёта регистра. После переименования профиля создай новый ярлык по имени.
+
+На вкладке **Игры** выбери монитор, режимы **При запуске** и **После выхода**, укажи EXE и сохрани профиль. Для нового профиля PC Rest выбирает текущий основной монитор Windows. Игра запускается после подтверждения запрошенного режима. Когда игра и её дочерние процессы завершатся, PC Rest вернёт выбранный режим. Для игр с отдельным клиентом указывай EXE самой игры. Количество профилей не ограничено. Для каждого можно назначить сочетание клавиатуры или геймпада и создать ярлык на рабочем столе.
+
+**Источник режимов** задаётся для игрового профиля и отдельно для ручного переключения. Если PC Rest распознаёт протокол монитора и считывает его форматы, по умолчанию выбран **Dual Modes · монитор**. На LG UltraGear 39GX950B это даёт доступ к аппаратным форматам 165/330 Гц по видеокабелю. Источник **Windows · драйвер** показывает разрешения и доступные для каждого из них частоты. PC Rest применяет и проверяет такие режимы через Windows. Если прямое управление недоступно, автоматически выбирается драйвер.
+
+Для отдельного хоткея открой **Игры → Ручное переключение**, выбери монитор и два разных формата, назначь сочетание и нажми **Сохранить**. Бинд чередует форматы в том числе из трея и во время игры. Профиль или EXE для него не требуется.
+
 В **1.6.2** открой **Компьютер → Приостановить автосон**. Паузу можно переключать в окне, в трее или назначенной комбинацией клавиатуры или геймпада. Интервал повтора запроса питания задаётся в секундах, по умолчанию 60. Чёрная заливка OLED работает во время паузы. Команда сна дисплеев, переход ПК в сон и выход из программы снимают паузу. При следующем запуске интервал и бинд сохраняются, пауза выключена.
 
 На время паузы PC Rest приостанавливает обычную заставку в текущем сеансе Windows. Её сохранённые настройки и таймер остаются прежними. Если заставка защищена паролем или обнаружена политика организации, в окне появится пояснение. Windows продолжает применять обязательную блокировку сеанса.
@@ -48,6 +62,20 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.7**, run a saved game profile by name from the command line, including when PC Rest is closed.
+
+~~~cmd
+PCRest.exe -execute game-profile "Q2PRO-X"
+~~~
+
+On the **Games** tab, select the profile and click **Desktop shortcut**. PC Rest fills in its executable path and the profile name. Hover over the button to see the command for that profile. To launch from a game server browser, point it to PCRest.exe and paste the text from **Arguments** into its launch arguments. Click **Copy** to copy that text to the clipboard. Names are case-insensitive. After renaming a profile, recreate its name-based shortcut.
+
+Open **Games**, select a monitor, choose its launch and return modes, then enter or browse for the application EXE. New profiles start with the current Windows primary monitor. PC Rest verifies the requested mode before launching and restores the selected return mode when the application and its children exit. For games that use an external client, select the game executable. Create as many profiles as needed, each with its own keyboard or controller binding and optional desktop shortcut.
+
+Choose a **Mode source** for each game profile and independently for manual switching. **Dual Modes · monitor** is the default when PC Rest recognizes the monitor protocol and reads its formats. On the LG UltraGear 39GX950B it controls the 165/330 Hz hardware formats over the video cable. **Windows · driver** lists resolutions and their available refresh rates, then applies and verifies your selections through Windows. PC Rest selects the driver automatically when direct control is unavailable.
+
+For an independent hotkey, open **Games → Manual switching**, choose a monitor and two different formats, assign a binding and save. This toggles the formats from the tray or during a game without an application profile.
 
 In **1.6.2**, open **Computer → Pause automatic sleep**. Toggle the pause in the window, from the tray, or with a keyboard or gamepad shortcut. The power request repeats every 60 seconds by default. The OLED black screen remains available. Putting the displays or PC to sleep, or exiting PC Rest, ends the pause. The interval and shortcut are saved. Each launch starts with the pause off.
 

@@ -24,6 +24,19 @@ internal sealed partial class MainWindow
     private bool CoresEdited => _coreDraftReady && (!_coreApps.SequenceEqual(_coreRule.State.Apps, CoreRule.Paths) ||
         _excluded != (_coreRule.State.Layout == _layout?.Signature ? _coreRule.State.Excluded : 0));
 
+    private string? PickExecutable()
+    {
+        string? path;
+        _pickingApp = true;
+        try { path = ExecutablePicker.Select(Handle); }
+        finally
+        {
+            _pickingApp = false;
+            if (_exitAfterPicker) _exit();
+        }
+        return _exitAfterPicker ? null : path;
+    }
+
     private void CreateCoreControls()
     {
         _buildingPage = Page.Cores;
@@ -156,15 +169,7 @@ internal sealed partial class MainWindow
                 case Control.CoresOpen: ShowPage(Page.Cores); return true;
                 case Control.CoresBack: ShowPage(Page.Pc); return true;
                 case Control.CoresAdd:
-                    string? path;
-                    _pickingApp = true;
-                    try { path = ExecutablePicker.Select(Handle); }
-                    finally
-                    {
-                        _pickingApp = false;
-                        if (_exitAfterPicker) _exit();
-                    }
-                    if (!_exitAfterPicker && path != null)
+                    if (PickExecutable() is { } path)
                     {
                         if (CoreRule.Paths.Equals(path, Environment.ProcessPath)) throw new RestUnavailableException("CoreNeedApp");
                         if (!_coreApps.Contains(path, CoreRule.Paths)) _coreApps.Add(path);

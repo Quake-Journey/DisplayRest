@@ -8,8 +8,8 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Output, Cpu, Cores }
-    private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver", "TabMaps"];
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle }
+    private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver", "TabMaps", "TabLaunch"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
     private Page _page;
@@ -21,17 +21,17 @@ internal sealed partial class MainWindow
     private BluetoothGamepads.Controller[] _controllers = [];
 
     private static Control TabControl(Page page) => Control.TabDisplays + (int)(page switch
-        { Page.Output => Page.Displays, Page.Cpu or Page.Cores => Page.Pc, _ => page });
+        { Page.Output => Page.Displays, Page.Cpu or Page.Cores => Page.Pc, Page.Toggle => Page.Launch, _ => page });
 
     private void CreateNavigation()
     {
-        (Page Page, int Width)[] tabs = [(Page.Displays, 78), (Page.Saver, 88), (Page.Pc, 92),
-            (Page.Gamepads, 85), (Page.Maps, 83), (Page.Presets, 74), (Page.Settings, 84)];
-        int x = 22;
+        (Page Page, int Width)[] tabs = [(Page.Displays, 77), (Page.Saver, 84), (Page.Pc, 86),
+            (Page.Gamepads, 82), (Page.Maps, 79), (Page.Presets, 71), (Page.Launch, 52), (Page.Settings, 82)];
+        int x = 12;
         foreach (var tab in tabs)
         {
             Button(TabControl(tab.Page), x, 55, tab.Width);
-            x += tab.Width + 4;
+            x += tab.Width + 2;
         }
     }
 
@@ -136,6 +136,8 @@ internal sealed partial class MainWindow
         Text(Control.Status, "");
         InvalidateRect(Handle, 0, false);
         RefreshPage();
+        if (page == Page.Launch) ReadLaunchDevices();
+        if (page == Page.Toggle) ReadToggleDevices();
     }
 
     private void PaintPage(nint dc)
@@ -161,6 +163,8 @@ internal sealed partial class MainWindow
                 break;
             case Page.Presets: Card(146, 643); ShortcutField(516); break;
             case Page.Maps: Card(146, 239); Card(252, 576); ShortcutField(377); ShortcutField(462); break;
+            case Page.Launch: Card(146, 250); Card(260, 644); ShortcutField(524); break;
+            case Page.Toggle: Card(146, 250); Card(260, 515); ShortcutField(407); break;
             case Page.Saver: Card(146, 327); Card(337, 500); ShortcutField(440); break;
             case Page.Settings: Card(146, 469); Card(478, 574); break;
         }
@@ -208,6 +212,8 @@ internal sealed partial class MainWindow
         RenderSaverLanguage();
         RenderPresetLanguage();
         RenderMapLanguage();
+        RenderLaunchLanguage();
+        RenderToggleLanguage();
         RenderHdrState();
         RenderGamepadState();
         RenderPcState();
@@ -370,6 +376,11 @@ internal sealed partial class MainWindow
         }
         if (id == Control.StoragePick && notification == 1) { SelectStorage(); return true; }
         if (id == Control.ProjectLink && notification == 0) { OpenProject(); return true; }
+        if (id == Control.ToggleOpen && notification == 0) { ShowPage(Page.Toggle); return true; }
+        if (id is >= Control.ToggleBack and <= Control.ToggleSecondRate) return ToggleCommand(id, notification);
+        if (id is >= Control.LaunchPick and <= Control.LaunchLink or >= Control.LaunchSource and <= Control.LaunchGameRate ||
+            id is Control.LaunchRefresh or Control.LaunchMonitor or Control.LaunchCopy)
+            return LaunchCommand(id, notification);
         if (id is >= Control.MapPick and <= Control.MapSave)
             return MapCommand(id, notification);
         if (id >= Control.CoresOpen && id <= Control.CoresState)
@@ -422,7 +433,7 @@ internal sealed partial class MainWindow
         }
         if (notification != 0)
             return false;
-        if (id is >= Control.TabDisplays and <= Control.TabMaps)
+        if (id is >= Control.TabDisplays and <= Control.TabLaunch)
         {
             ShowPage((Page)(id - Control.TabDisplays));
             return true;
@@ -549,6 +560,8 @@ internal sealed partial class MainWindow
 
     private void RenderActionShortcuts()
     {
+        RenderRow(CommandTarget.ToggleFormat, _toggleShortcut, Control.ToggleKey, Control.ToggleCapture, Control.ToggleClear);
+        RenderRow(CommandTarget.Launch, _launchShortcut, Control.LaunchKey, Control.LaunchCapture, Control.LaunchClear);
         RenderRow(CommandTarget.PauseIdleSleep, _settings.IdlePauseShortcut, Control.IdleKey, Control.IdleCapture, Control.IdleClear);
         RenderMapRows();
         RenderRow(CommandTarget.CpuLimit, _settings.CpuShortcut, Control.CpuKey, Control.CpuCapture, Control.CpuClear);
