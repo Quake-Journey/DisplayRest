@@ -21,6 +21,7 @@ internal sealed class App
     private const int TrayCallback = AppMessage + 2;
     private const int OpenCommand = 1;
     private const int ToggleCommand = 2;
+    private const int IdlePauseCommand = 4;
     private const int ExitCommand = 3;
     private const int FirstPresetCommand = 20;
 
@@ -103,6 +104,11 @@ internal sealed class App
             _control.CommandPressed += command => Execute(command, confirm: false);
             _control.MapSendFailed += () => ShowActionFailure(UiText.Get("MapSendFailed"));
             _control.GamepadMouseChanged += () => _window?.RenderMouseMode();
+            _control.IdlePauseChanged += failed =>
+            {
+                _window?.RenderIdlePauseState();
+                if (failed) ShowActionFailure(UiText.Get("IdlePauseError"));
+            };
             _control.BlackScreenDismissed += CloseBlackScreen;
             _control.DisplayChanged += off =>
             {
@@ -372,6 +378,7 @@ internal sealed class App
         {
             AppendMenu(menu, 0, OpenCommand, UiText.Get("MenuOpen"));
             AppendMenu(menu, 0, ToggleCommand, UiText.Get(_displaysOff ? "MenuDisplayOn" : "MenuDisplayOff"));
+            AppendMenu(menu, _control.IdleSleepPaused ? 8u : 0u, IdlePauseCommand, UiText.Get("IdlePause"));
             var presets = _settings.PresetList;
             if (presets.Length != 0)
                 AppendMenu(menu, 0x800, 0, null);
@@ -387,6 +394,7 @@ internal sealed class App
             {
                 case OpenCommand: OpenWindow(); break;
                 case ToggleCommand: _control.Toggle(); break;
+                case IdlePauseCommand: _control.ToggleIdlePause(); break;
                 case ExitCommand: Exit(); break;
                 default:
                     uint index = command - FirstPresetCommand;
@@ -508,7 +516,8 @@ internal sealed class App
     }
 
     private bool CanInstallUpdate(bool manual) => !_exitRequested && !_runningActions && !_displaysOff &&
-        _blackScreen is null && (manual ? _window?.HasPendingEdits != true : _settings.AutoUpdate && _window is null);
+        _blackScreen is null && (manual ? _window?.HasPendingEdits != true :
+            _settings.AutoUpdate && _window is null && !_control.IdleSleepPaused);
 
     private bool OfferUpdate(string version)
     {

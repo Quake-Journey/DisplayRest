@@ -1,5 +1,9 @@
 # PC Rest
 
+В **1.6.2** открой **Компьютер → Приостановить автосон**. Паузу можно переключать в окне, в трее или назначенной комбинацией клавиатуры или геймпада. Интервал повтора запроса питания задаётся в секундах, по умолчанию 60. Чёрная заливка OLED работает во время паузы. Команда сна дисплеев, переход ПК в сон и выход из программы снимают паузу. При следующем запуске интервал и бинд сохраняются, пауза выключена.
+
+На время паузы PC Rest приостанавливает обычную заставку в текущем сеансе Windows. Её сохранённые настройки и таймер остаются прежними. Если заставка защищена паролем или обнаружена политика организации, в окне появится пояснение. Windows продолжает применять обязательную блокировку сеанса.
+
 В **1.6.1** в разделе **Настройки → Хранение настроек** выбери реестр Windows или **INI рядом с PCRest.exe**. При переключении **Да** копирует текущие настройки в выбранное хранилище, **Нет** открывает его собственный профиль (или начальные значения), **Отмена** сохраняет текущий режим. Профиль версии 1.6 при первом обычном запуске импортируется из прежних JSON-файлов в реестр текущего пользователя.
 
 Для переноса скопируй **PCRest.exe** и **PCRest.ini** в одну доступную для записи папку. Для нового портативного профиля можно положить пустой **PCRest.ini** рядом с EXE до первого запуска. При возврате к реестру прежний INI сохраняется как **PCRest.ini.bak**. Бинды, пресеты и правила для программ входят в профиль. Системные параметры Windows, например автозапуск, относятся к конкретному ПК. Кнопка **Проект на GitHub** находится в **Настройках**.
@@ -44,6 +48,10 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.6.2**, open **Computer → Pause automatic sleep**. Toggle the pause in the window, from the tray, or with a keyboard or gamepad shortcut. The power request repeats every 60 seconds by default. The OLED black screen remains available. Putting the displays or PC to sleep, or exiting PC Rest, ends the pause. The interval and shortcut are saved. Each launch starts with the pause off.
+
+PC Rest temporarily pauses the regular screen saver for the current Windows session and restores it when the pause ends. Its saved settings and timeout are preserved. The window shows when a password-protected screen saver or an organization’s policy applies. Windows continues to enforce session locking.
 
 In **1.6.1**, go to **Settings → Settings storage** to choose the Windows registry or an **INI next to PCRest.exe**. When switching, **Yes** copies the current preferences into the destination, **No** loads its own profile or defaults, and **Cancel** keeps the current mode. On the first regular launch, PC Rest imports the previous JSON profile into the current user's registry.
 

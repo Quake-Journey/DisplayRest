@@ -38,7 +38,8 @@ internal sealed partial class MainWindow : IDisposable
         CoresLabel, CoresList, CoresScan, CoresProposal, CoresEvidence, CoresApply, CoresRestore, CoresState,
         MapHeading = 370, MapCount, MapPick, MapNew, MapDelete, MapNameLabel, MapName, MapEnabled,
         MapInputLabel, MapInput, MapCapture, MapClear, MapOutputLabel, MapOutput, MapRecord, MapClearOutput, MapSave,
-        StorageLabel = 405, StoragePick, StoragePath, ProjectLink
+        StorageLabel = 405, StoragePick, StoragePath, ProjectLink,
+        IdleTitle = 420, IdleToggle, IdleStatus, IdleRepeatLabel, IdleRepeat, IdleApply, IdleKeyLabel, IdleKey, IdleCapture, IdleClear
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -76,7 +77,7 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || _capturing || CpuEdited || CoresEdited;
+    internal bool HasPendingEdits => _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
         Action<UserSettings> change, Action<UserSettings, bool> switchProfile, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
@@ -205,6 +206,11 @@ internal sealed partial class MainWindow : IDisposable
 
     internal bool FilterMessage(Message message)
     {
+        if (message.Id == KeyDown && message.WParam == 0x0D && message.Window == _controls[Control.IdleRepeat])
+        {
+            ApplyIdleRepeat();
+            return true;
+        }
         if (message.Id == KeyDown && message.WParam == 0x0D &&
             (message.Window == _controls[Control.CpuValue] || message.Window == _controls[Control.CpuTime]))
         {

@@ -111,16 +111,20 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     Shortcut? GamepadShortcut = null, string? HdrTarget = null, ulong GamepadTarget = 0,
     RestPreset[]? Presets = null, Shortcut? BlackScreenShortcut = null, int UpdateIntervalHours = 24,
     ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null,
-    CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null)
+    CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null,
+    Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
+    internal const int DefaultIdleRepeat = 60, MaxIdleRepeat = 86400;
     internal static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DisplayRest");
     internal static UserSettings Load() => ProfileStore.Read().Settings;
 
     internal static UserSettings Validate(UserSettings settings)
     {
+        if (settings.IdleRepeatSeconds is < 1 or > MaxIdleRepeat)
+            settings = settings with { IdleRepeatSeconds = DefaultIdleRepeat };
         if (settings.Maps.Length > KeyMap.Limit || settings.Maps.Any(m => m is not { IsValid: true }) ||
             settings.Maps.Select(m => m.Id).Distinct().Count() != settings.Maps.Length)
             throw new InvalidDataException("Invalid keyboard mapping.");
@@ -175,6 +179,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         CommandTarget.CycleOutput => CycleOutputShortcut,
         CommandTarget.GamepadMouse => GamepadMouseShortcut,
         CommandTarget.CpuLimit => CpuShortcut,
+        CommandTarget.PauseIdleSleep => IdlePauseShortcut,
         _ => null
     };
 
@@ -188,6 +193,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         CommandTarget.CycleOutput => this with { CycleOutputShortcut = key },
         CommandTarget.GamepadMouse => this with { GamepadMouseShortcut = key },
         CommandTarget.CpuLimit => this with { CpuShortcut = key },
+        CommandTarget.PauseIdleSleep => this with { IdlePauseShortcut = key },
         _ => throw new ArgumentOutOfRangeException(nameof(target))
     };
 
@@ -203,6 +209,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         if (CycleOutputShortcut is { } cycle) yield return (cycle, new(CommandTarget.CycleOutput));
         if (GamepadMouseShortcut is { } mouse) yield return (mouse, new(CommandTarget.GamepadMouse));
         if (CpuShortcut is { } cpu) yield return (cpu, new(CommandTarget.CpuLimit));
+        if (IdlePauseShortcut is { } idle) yield return (idle, new(CommandTarget.PauseIdleSleep));
         foreach (var map in Maps)
             if (map.Enabled) yield return (map.Input, new(CommandTarget.KeyMap, map.Id));
         foreach (var preset in PresetList)

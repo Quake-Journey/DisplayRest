@@ -55,6 +55,15 @@ internal sealed partial class MainWindow
         Label(Control.PcStatus, 40, 215, 570, 30, Muted, _small, Panel, wrap: true);
         AddShortcutRow(Control.PcKey, Control.PcCapture, Control.PcClear, 256);
         Button(Control.PcRun, 40, 309, 172);
+        Label(Control.IdleTitle, 40, 398, 350, 28, Ink, _medium, Panel);
+        Button(Control.IdleToggle, 427, 392, 183);
+        Label(Control.IdleStatus, 40, 437, 566, 53, Muted, _normal, Panel, wrap: true);
+        Label(Control.IdleRepeatLabel, 40, 503, 285, 23, Ink, _normal, Panel);
+        EditAt(Control.IdleRepeat, 340, 497, 108, 32, 8);
+        Button(Control.IdleApply, 460, 495, 150);
+        Text(Control.IdleRepeat, _settings.IdleRepeatSeconds.ToString());
+        Label(Control.IdleKeyLabel, 40, 548, 565, 22, Ink, _normal, Panel);
+        AddShortcutRow(Control.IdleKey, Control.IdleCapture, Control.IdleClear, 579);
     }
 
     private void CreateGamepadControls()
@@ -142,7 +151,7 @@ internal sealed partial class MainWindow
                 ShortcutField(192);
                 ShortcutField(606);
                 break;
-            case Page.Pc: Card(146, 369); ShortcutField(256); break;
+            case Page.Pc: Card(146, 369); ShortcutField(256); Card(380, 640); ShortcutField(579); break;
             case Page.Cpu: Card(146, 418); Card(430, 526); Card(539, 646); ShortcutField(586); break;
             case Page.Cores: Card(146, 301); Card(311, 554); Card(564, 646); break;
             case Page.Gamepads: Card(146, 378); ShortcutField(319); Card(389, 581); ShortcutField(522); break;
@@ -189,6 +198,10 @@ internal sealed partial class MainWindow
         ShowUpdateStatus(_updateStatus);
         RenderStorage();
         RenderMouseMode();
+        SetLabels((Control.IdleTitle, "IdlePause"), (Control.IdleRepeatLabel, "IdleRepeat"),
+            (Control.IdleApply, "Apply"), (Control.IdleKeyLabel, "IdleKeyLabel"));
+        SetTips((Control.IdleToggle, "IdleHint"), (Control.IdleRepeat, "IdleIntervalTip"), (Control.IdleApply, "IdleIntervalTip"));
+        RenderIdlePauseState();
         RenderCpuLanguage();
         RenderCoreLanguage();
         RenderActionShortcuts();
@@ -245,6 +258,29 @@ internal sealed partial class MainWindow
         bool allowed = PcPower.CanSleep;
         Text(Control.PcStatus, UiText.Get(allowed ? "PcSleepAvailable" : "PcSleepUnavailable"));
         EnableWindow(_controls[Control.PcRun], allowed);
+    }
+
+    internal void RenderIdlePauseState()
+    {
+        Text(Control.IdleToggle, UiText.Get(_control.IdleSleepPaused ? "IdleStop" : "IdleStart"));
+        Text(Control.IdleStatus, UiText.Get(_control.IdleSleepPaused ? _control.IdleSaverStatus : "IdleHint"));
+        EnableWindow(_controls[Control.IdleApply], IdleRepeatEdited);
+        if (_page == Page.Saver) RefreshSaver();
+    }
+
+    private bool IdleRepeatEdited => Read(Control.IdleRepeat) != _settings.IdleRepeatSeconds.ToString();
+
+    private bool ApplyIdleRepeat()
+    {
+        if (!int.TryParse(Read(Control.IdleRepeat), out int seconds) || seconds is < 1 or > UserSettings.MaxIdleRepeat)
+        {
+            SetStatus("IdleIntervalTip", true);
+            return false;
+        }
+        if (seconds != _settings.IdleRepeatSeconds && !Save(_settings with { IdleRepeatSeconds = seconds })) return false;
+        Text(Control.IdleRepeat, seconds.ToString());
+        EnableWindow(_controls[Control.IdleApply], false);
+        return true;
     }
 
     internal void RenderMouseMode() =>
@@ -327,6 +363,11 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (id == Control.IdleRepeat && notification == 0x0300)
+        {
+            EnableWindow(_controls[Control.IdleApply], IdleRepeatEdited);
+            return true;
+        }
         if (id == Control.StoragePick && notification == 1) { SelectStorage(); return true; }
         if (id == Control.ProjectLink && notification == 0) { OpenProject(); return true; }
         if (id is >= Control.MapPick and <= Control.MapSave)
@@ -388,6 +429,12 @@ internal sealed partial class MainWindow
         }
         switch (id)
         {
+            case Control.IdleToggle:
+                if (_control.IdleSleepPaused || !IdleRepeatEdited || ApplyIdleRepeat()) _control.ToggleIdlePause();
+                return true;
+            case Control.IdleApply: ApplyIdleRepeat(); return true;
+            case Control.IdleCapture: BeginCapture(CommandTarget.PauseIdleSleep); return true;
+            case Control.IdleClear: Save(_settings.SetShortcut(CommandTarget.PauseIdleSleep, null)); return true;
             case Control.OpenOutput: ShowPage(Page.Output); return true;
             case Control.BackToDisplays: ShowPage(Page.Displays); return true;
             case Control.OutputRefresh: RefreshOutputs(); return true;
@@ -502,6 +549,7 @@ internal sealed partial class MainWindow
 
     private void RenderActionShortcuts()
     {
+        RenderRow(CommandTarget.PauseIdleSleep, _settings.IdlePauseShortcut, Control.IdleKey, Control.IdleCapture, Control.IdleClear);
         RenderMapRows();
         RenderRow(CommandTarget.CpuLimit, _settings.CpuShortcut, Control.CpuKey, Control.CpuCapture, Control.CpuClear);
         RenderOutputRow();

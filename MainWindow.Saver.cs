@@ -47,13 +47,15 @@ internal sealed partial class MainWindow
             ReportSaverError(error);
         }
         bool canSetTime = _saver is { TimeoutManaged: false };
-        EnableWindow(_controls[Control.SaverEnabled], _saver is { EnableManaged: false });
+        bool paused = _control.IdleSleepPaused && _control.IdleSaverStatus == "IdleSaverPaused";
+        EnableWindow(_controls[Control.SaverEnabled], !paused && _saver is { EnableManaged: false });
         EnableWindow(_controls[Control.SaverTime], canSetTime);
         Check(Control.SaverEnabled, _saver?.Enabled == true);
         if (previous?.Seconds != _saver?.Seconds || _saver is null)
             Text(Control.SaverTime, _saver is null ? "" : PowerPlan.Format(_saver.Seconds));
         EnableWindow(_controls[Control.SaverApply], SaverTimeEdited);
-        Text(Control.SaverUnits, UiText.Get(_saver is { EnableManaged: true } or { TimeoutManaged: true } ? "SaverManaged" : "SaverUnits"));
+        Text(Control.SaverUnits, UiText.Get(paused ? "IdleSaverPaused" :
+            _saver is { EnableManaged: true } or { TimeoutManaged: true } ? "SaverManaged" : "SaverUnits"));
     }
 
     private void ApplySaverEnabled()

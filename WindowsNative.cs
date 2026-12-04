@@ -57,7 +57,7 @@ internal static partial class WindowsNative
     internal static extern nint DefWindowProc(nint window, int message, nint wParam, nint lParam);
 
     [DllImport("kernel32.dll")]
-    private static extern uint SetThreadExecutionState(uint flags);
+    internal static extern uint SetThreadExecutionState(uint flags);
 
     internal static void SetDisplays(nint window, bool on)
     {

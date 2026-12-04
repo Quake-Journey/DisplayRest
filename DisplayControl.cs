@@ -73,8 +73,10 @@ internal sealed partial class DisplayControl : IDisposable
         Post(() =>
         {
             var previous = _bindings;
+            bool intervalChanged = _settings.IdleRepeatSeconds != settings.IdleRepeatSeconds;
             _settings = settings;
             _bindings = bindings;
+            if (intervalChanged && IdleSleepPaused) StartIdlePause();
             if (previous.Count != bindings.Count || previous.Any(entry =>
                 !bindings.TryGetValue(entry.Key, out var command) || command != entry.Value))
                 ConfigureGamepads();
@@ -180,6 +182,8 @@ internal sealed partial class DisplayControl : IDisposable
                 _forwardedKeys[modifier] = true;
             }
             ConfigureGamepads();
+            _restoreSaver = ScreenSaver.RestorePending;
+            if (_restoreSaver) StopIdlePause(notify: false);
             started.SetResult();
             NativeWindow.Pump();
         }
@@ -190,6 +194,7 @@ internal sealed partial class DisplayControl : IDisposable
         }
         finally
         {
+            StopIdlePause(notify: false);
             StopMappedKeys();
             _gamepads?.Dispose();
             if (mouse != 0) UnhookWindowsHookEx(mouse);
@@ -213,6 +218,12 @@ internal sealed partial class DisplayControl : IDisposable
             case TimerMessage when wParam == MapTimer:
                 PumpMappedKeys();
                 return 0;
+            case TimerMessage when wParam == IdlePauseTimer:
+                IdlePauseTick();
+                return 0;
+            case 0x001A when IdleSleepPaused: // WM_SETTINGCHANGE, including Group Policy refresh.
+                RefreshIdleSaver();
+                return 0;
             case WakeDisplays:
                 if (_wakeQueued)
                     Wake();
@@ -222,6 +233,7 @@ internal sealed partial class DisplayControl : IDisposable
                     RecheckWake();
                 return 0;
             case PowerBroadcast when wParam is 0x04 or 0x06 or 0x07 or 0x12: // Suspend or resume.
+                StopIdlePause();
                 CancelSleep();
                 AcceptDisplayOn();
                 _wakeQueued = false;
@@ -325,6 +337,7 @@ internal sealed partial class DisplayControl : IDisposable
 
     private void TurnOff()
     {
+        StopIdlePause();
         CancelSleep();
         if (IsOff)
             return;
@@ -350,6 +363,7 @@ internal sealed partial class DisplayControl : IDisposable
 
     private void SetOffState(bool value)
     {
+        if (value) StopIdlePause();
         if (_off == value)
             return;
         _off = value;
@@ -407,6 +421,8 @@ internal sealed partial class DisplayControl : IDisposable
             nint foreground = GetForegroundWindow();
             Post(() => QueueMappedKeys(command.Preset, foreground));
         }
+        else if (command.Target == CommandTarget.PauseIdleSleep)
+            ToggleIdlePause();
         else if (command.Target == CommandTarget.GamepadMouse)
             ChangeMouseMode();
         else if (command.Target != CommandTarget.Displays)
@@ -493,7 +509,8 @@ internal sealed partial class DisplayControl : IDisposable
             CompleteCapture(chord);
             block = true;
         }
-        else if (chord is { } && _bindings.TryGetValue(chord, out var command) && !(IsOff && command.Target == CommandTarget.KeyMap))
+        else if (chord is { } && _bindings.TryGetValue(chord, out var command) &&
+            !(IsOff && command.Target is CommandTarget.KeyMap or CommandTarget.PauseIdleSleep))
         {
             RunShortcut(command, now, fromKeyboard: true);
             block = true;
