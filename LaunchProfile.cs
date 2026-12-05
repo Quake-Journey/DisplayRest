@@ -10,7 +10,7 @@ using System.Threading;
 namespace DisplayRest;
 
 internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, string MonitorName, DisplayFormat Home, DisplayFormat Game,
-    string Executable, Shortcut? Shortcut)
+    string Executable, Shortcut? Shortcut, bool? GameHdr = null, bool? HomeHdr = null)
 {
     internal const string ExecuteOption = "-execute";
     private const string ProfileCommand = "game-profile";
@@ -132,19 +132,23 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
             using var transition = MutexFor("transition", Monitor);
             if (!Acquire(transition, 0)) throw new RestUnavailableException("LaunchTransitionBusy");
             ProfileProcess process;
+            bool initialHdr;
             try
             {
-                var initial = MonitorModeCache.ForAction(DualDisplay.Find(Monitor), Game.Source);
+                var device = DualDisplay.Find(Monitor);
+                var initial = MonitorModeCache.ForAction(device, Game.Source);
                 if (!initial.Modes.Contains(Home) || !initial.Modes.Contains(Game)) throw new RestUnavailableException("LaunchUnavailable");
+                initialHdr = HdrDisplays.ProfileEnabled(device);
                 bool changed = false;
                 try
                 {
                     EnsureMode(Monitor, Game, ref changed);
+                    HdrDisplays.ApplyProfile(Monitor, GameHdr ?? initialHdr, ref changed);
                     process = new ProfileProcess(Executable);
                 }
                 catch (Exception failure)
                 {
-                    if (changed) Rollback(Monitor, initial.Current, failure);
+                    if (changed) Rollback(Monitor, initial.Current, failure, initialHdr);
                     throw;
                 }
             }
@@ -154,28 +158,33 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
             {
                 // Manual switching remains available while the application is open.
                 if (!Acquire(transition, 60000)) throw new RestUnavailableException("LaunchTransitionBusy");
-                try { RestoreMode(Monitor, Home); }
+                try { RestoreMode(Monitor, Home, HomeHdr ?? initialHdr); }
                 finally { transition.ReleaseMutex(); }
             }
         }
         finally { owner.ReleaseMutex(); }
     }
 
-    internal static void Rollback(string key, DisplayFormat initial, Exception failure)
+    internal static void Rollback(string key, DisplayFormat initial, Exception failure, bool? initialHdr = null)
     {
-        try { RestoreMode(key, initial); }
+        try { RestoreMode(key, initial, initialHdr); }
         catch (Exception undo)
         {
             throw new InvalidOperationException(Error(failure) + "\n\n" + UiText.Get("LaunchRestoreFailed", Error(undo)), failure);
         }
     }
 
-    private static void RestoreMode(string key, DisplayFormat mode)
+    private static void RestoreMode(string key, DisplayFormat mode, bool? hdr)
     {
         bool restoring = false;
         while (true)
         {
-            try { EnsureMode(key, mode, ref restoring); return; }
+            try
+            {
+                EnsureMode(key, mode, ref restoring);
+                if (hdr.HasValue) HdrDisplays.ApplyProfile(key, hdr.Value, ref restoring);
+                return;
+            }
             catch (RestUnavailableException e) when (e.Key == "ModeDesktopInactive")
             {
                 // Windows blocks driver changes while the screen saver or lock screen owns input.

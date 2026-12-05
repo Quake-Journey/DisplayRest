@@ -13,7 +13,7 @@
     <AssemblyName>PCRest</AssemblyName>
     <AssemblyTitle>PC Rest</AssemblyTitle>
     <Product>DisplayRest</Product>
-    <Version>1.7.1</Version>
+    <Version>1.7.2</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Description>PC Rest — дисплеи, сон компьютера и пресеты Windows</Description>
   </PropertyGroup>

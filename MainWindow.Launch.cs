@@ -11,6 +11,8 @@ internal sealed partial class MainWindow
     private string? _launchMonitor, _launchMonitorName;
     private int _launchGeneration;
     private Shortcut? _launchShortcut;
+    private static readonly bool?[] ProfileHdrChoices = [null, false, true];
+    private bool? _launchGameHdr, _launchHomeHdr;
     private readonly record struct LaunchModes(string? Monitor, DisplayFormat Home, DisplayFormat Game);
     private LaunchModes _loadedLaunchModes;
     private LaunchModes CurrentLaunchModes => new(_launchMonitor, _launchFormats.First, _launchFormats.Second);
@@ -20,12 +22,14 @@ internal sealed partial class MainWindow
         {
             var profile = _settings.FindLaunch(_launchId);
             return CurrentLaunchModes != _loadedLaunchModes || _launchShortcut != profile?.Shortcut ||
+                _launchGameHdr != profile?.GameHdr || _launchHomeHdr != profile?.HomeHdr ||
                 Read(Control.LaunchName) != (profile?.Name ?? "") || Read(Control.LaunchPath) != (profile?.Executable ?? "");
         }
     }
     private DualDisplay.Device[] _launchDevices = [];
     private readonly FormatChoices _launchFormats = new();
     private string? _launchError;
+    private bool? _launchHdrSupported;
 
     private void CreateLaunchControls()
     {
@@ -34,18 +38,22 @@ internal sealed partial class MainWindow
         Button(Control.ToggleOpen, 424, 102, 206);
         CreateModeHeader(Control.LaunchMonitorLabel, Control.LaunchMonitor, Control.LaunchSourceLabel, Control.LaunchSource,
             Control.LaunchRefresh, Control.LaunchState);
-        AddCombo(Control.LaunchPick, 40, 277, 335);
-        Button(Control.LaunchNew, 386, 271, 105);
-        Button(Control.LaunchDelete, 502, 271, 108);
-        Label(Control.LaunchNameLabel, 40, 315, 570, 19, Ink, _normal, Panel);
-        EditAt(Control.LaunchName, 40, 336, 570, 26, 90);
-        Label(Control.LaunchPathLabel, 40, 371, 570, 19, Ink, _normal, Panel);
-        EditAt(Control.LaunchPath, 40, 393, 445, 27, 32767);
-        Button(Control.LaunchBrowse, 495, 390, 115);
-        Label(Control.LaunchGameLabel, 40, 437, 276, 20, Ink, _normal, Panel);
-        Label(Control.LaunchHomeLabel, 332, 437, 278, 20, Ink, _normal, Panel);
-        AddModePicker(LaunchGamePicker, 40, 460);
-        AddModePicker(LaunchHomePicker, 332, 460);
+        AddCombo(Control.LaunchPick, 40, 273, 335);
+        Button(Control.LaunchNew, 386, 267, 105);
+        Button(Control.LaunchDelete, 502, 267, 108);
+        Label(Control.LaunchNameLabel, 40, 305, 570, 19, Ink, _normal, Panel);
+        EditAt(Control.LaunchName, 40, 326, 570, 26, 90);
+        Label(Control.LaunchPathLabel, 40, 357, 570, 19, Ink, _normal, Panel);
+        EditAt(Control.LaunchPath, 40, 378, 445, 27, 32767);
+        Button(Control.LaunchBrowse, 495, 374, 115);
+        Label(Control.LaunchGameLabel, 40, 412, 276, 20, Ink, _normal, Panel);
+        Label(Control.LaunchHomeLabel, 332, 412, 278, 20, Ink, _normal, Panel);
+        AddModePicker(LaunchGamePicker, 40, 434);
+        AddModePicker(LaunchHomePicker, 332, 434);
+        Label(Control.LaunchGameHdrLabel, 40, 470, 39, 20, Ink, _normal, Panel);
+        AddCombo(Control.LaunchGameHdr, 82, 466, 236);
+        Label(Control.LaunchHomeHdrLabel, 332, 470, 39, 20, Ink, _normal, Panel);
+        AddCombo(Control.LaunchHomeHdr, 374, 466, 236);
         Label(Control.LaunchKeyLabel, 40, 497, 570, 22, Ink, _normal, Panel);
         AddShortcutRow(Control.LaunchKey, Control.LaunchCapture, Control.LaunchClear, 524);
         Label(Control.LaunchArgsLabel, 40, 570, 92, 22, Ink, _normal, Panel);
@@ -72,6 +80,12 @@ internal sealed partial class MainWindow
             (Control.LaunchRun, "LaunchTip"), (Control.LaunchArgs, "LaunchArgsTip"), (Control.LaunchCopy, "LaunchCopyTip"),
             (Control.LaunchSource, "ModeSourceTip"));
         SetModePickerTips(LaunchGamePicker, LaunchHomePicker);
+        Text(Control.LaunchGameHdrLabel, "HDR");
+        Text(Control.LaunchHomeHdrLabel, "HDR");
+        SetTips((Control.LaunchGameHdr, "LaunchGameHdrTip"), (Control.LaunchHomeHdr, "LaunchHomeHdrTip"));
+        string[] hdrOptions = [UiText.Get("LaunchHdrKeep"), UiText.Get("LaunchHdrOff"), UiText.Get("LaunchHdrOn")];
+        FillCombo(Control.LaunchGameHdr, hdrOptions, Array.IndexOf(ProfileHdrChoices, _launchGameHdr));
+        FillCombo(Control.LaunchHomeHdr, hdrOptions, Array.IndexOf(ProfileHdrChoices, _launchHomeHdr));
         RenderLaunchList();
         RenderLaunchDevices();
     }
@@ -106,7 +120,10 @@ internal sealed partial class MainWindow
     {
         FillMonitorChoices(Control.LaunchMonitor, _launchDevices, _launchMonitor, _launchMonitorName);
         RenderModeChoices(_launchFormats, LaunchDevice, Control.LaunchSource, LaunchHomePicker, LaunchGamePicker,
-            Control.LaunchState, _launchError);
+            Control.LaunchState, _launchError, UiText.Get(_launchHdrSupported switch
+            {
+                true => "LaunchHdrAvailable", false => "LaunchHdrUnavailableHere", null => "LaunchHdrUnknown"
+            }));
         foreach (var id in new[] { Control.LaunchHome, Control.LaunchGame, Control.LaunchSave, Control.LaunchRun })
             EnableWindow(_controls[id], _launchFormats.Selected != null);
         EnableLaunchLink();
@@ -126,6 +143,7 @@ internal sealed partial class MainWindow
             bool modesUnedited = CurrentLaunchModes == _loadedLaunchModes;
             _launchDevices = devices;
             if (device != null) { _launchMonitor = device.Key; _launchMonitorName = device.Name; }
+            _launchHdrSupported = device?.Active == true ? HdrDisplays.ProfileSupport(device) : null;
             _launchFormats.Update(catalogs);
             // The initially selected display and its default modes can arrive after the draft opens.
             if (modesUnedited) _loadedLaunchModes = CurrentLaunchModes;
@@ -144,6 +162,10 @@ internal sealed partial class MainWindow
         _launchMonitorName = profile?.MonitorName;
         _launchFormats.Load(profile?.Home ?? default, profile?.Game ?? default);
         _launchShortcut = profile?.Shortcut;
+        _launchGameHdr = profile?.GameHdr;
+        _launchHomeHdr = profile?.HomeHdr;
+        SendMessage(_controls[Control.LaunchGameHdr], ComboSelect, Array.IndexOf(ProfileHdrChoices, _launchGameHdr));
+        SendMessage(_controls[Control.LaunchHomeHdr], ComboSelect, Array.IndexOf(ProfileHdrChoices, _launchHomeHdr));
         Text(Control.LaunchName, profile?.Name ?? "");
         Text(Control.LaunchPath, profile?.Executable ?? "");
         _loadedLaunchModes = CurrentLaunchModes;
@@ -177,7 +199,7 @@ internal sealed partial class MainWindow
         if (!UniqueLaunchName(name)) return null;
         if (_launchShortcut != null && !LaunchKeyAvailable(_launchShortcut)) return null;
         var profile = new LaunchProfile(_launchId == Guid.Empty ? Guid.NewGuid() : _launchId, name, device.Key,
-            device.Name, _launchFormats.First, _launchFormats.Second, file, _launchShortcut);
+            device.Name, _launchFormats.First, _launchFormats.Second, file, _launchShortcut, _launchGameHdr, _launchHomeHdr);
         if (_settings.FindLaunch(profile.Id) != profile)
         {
             var all = _settings.Launches;
@@ -223,7 +245,14 @@ internal sealed partial class MainWindow
         if (notification == 1)
         {
             int index = ComboIndex(id);
-            if (id == Control.LaunchPick)
+            if (id is Control.LaunchGameHdr or Control.LaunchHomeHdr)
+            {
+                if ((uint)index >= ProfileHdrChoices.Length) return true;
+                if (id == Control.LaunchGameHdr) _launchGameHdr = ProfileHdrChoices[index];
+                else _launchHomeHdr = ProfileHdrChoices[index];
+                EnableLaunchLink();
+            }
+            else if (id == Control.LaunchPick)
             {
                 var next = _settings.Launches.ElementAtOrDefault(index - 1);
                 if (index < 0 || (next?.Id ?? Guid.Empty) == _launchId) return true;

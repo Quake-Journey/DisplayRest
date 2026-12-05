@@ -50,7 +50,7 @@ internal sealed partial class MainWindow
             (first.Rate, "ModeRateTip"), (second.Rate, "ModeRateTip"));
 
     private void RenderModeChoices(FormatChoices choices, DualDisplay.Device? device, Control source, ModePicker first,
-        ModePicker second, Control status, string? error)
+        ModePicker second, Control status, string? error, string? detail = null)
     {
         var catalog = choices.Selected;
         FillCombo(source, choices.Catalogs.Select(c => UiText.Get(c.Source == FormatSource.Windows ? "ModeWindows" : "ModePanel")),
@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
         RenderModePicker(second, catalog, choices.Second, gx39);
         Text(status, error ?? (catalog == null ? "" :
             !catalog.Modes.Contains(choices.First) || !catalog.Modes.Contains(choices.Second) ? UiText.Get("ModeReselect") :
-                UiText.Get("LaunchCurrent", catalog.Current.Describe(gx39))));
+                UiText.Get("LaunchCurrent", catalog.Current.Describe(gx39)) + (detail == null ? "" : " · " + detail)));
     }
 
     private void RenderModePicker(ModePicker picker, FormatCatalog? catalog, DisplayFormat selected, bool gx39)

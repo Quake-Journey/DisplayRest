@@ -1,5 +1,7 @@
 # PC Rest
 
+В **1.7.2** игровой профиль задаёт HDR для выбранного монитора отдельно **при запуске** и **после выхода**. По умолчанию в обеих колонках стоит **Как до запуска профиля**. PC Rest запоминает HDR перед переключением, применяет режим монитора или разрешение Windows, затем нужное состояние HDR и запускает игру. После выхода он применяет выбранный режим возврата и его настройку HDR.
+
 В **1.7.1** при аппаратном переключении Dual Modes PC Rest меняет только формат монитора. Windows и видеодрайвер восстанавливают свои параметры рабочего стола отдельно для каждого режима. Например, для режима 165 Гц можно выбрать 3840×2160, а для режима 330 Гц — 1920×1080 или NVIDIA DLDSR. Это работает и в игровых профилях, и при ручном переключении. Чтобы профиль сам задавал разрешение и частоту, выбери **Windows · драйвер**.
 
 PC Rest сохраняет список режимов каждого обнаруженного активного монитора в реестре или в переносном INI. После перезапуска вкладки **Профили запуска** и **Ручное переключение** открывают сохранённый список без опроса монитора по видеокабелю. Кнопка **Обновить** перечитывает режимы выбранного экрана. Если подключить новый экран, PC Rest прочитает его отдельно, в том числе при работе в трее.
@@ -68,6 +70,8 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.7.2**, each game profile has separate HDR settings for its selected monitor **on launch** and **after exit**. Both default to **Match pre-launch HDR**. PC Rest records HDR before switching, applies the monitor mode or Windows resolution, sets HDR if needed, then starts the game. After exit, it applies the return mode and its HDR setting.
 
 In **1.7.1**, hardware Dual Modes switching changes only the monitor format. Windows and the graphics driver restore their desktop settings separately for each mode. For example, the 165 Hz mode can use 3840×2160 and the 330 Hz mode can use 1920×1080 or an NVIDIA DLDSR resolution. This applies to game profiles and manual switching. Select **Windows · driver** to have the profile set a specific resolution and refresh rate.
 

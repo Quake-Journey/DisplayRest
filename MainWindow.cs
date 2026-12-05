@@ -45,6 +45,7 @@ internal sealed partial class MainWindow : IDisposable
         LaunchKeyLabel, LaunchKey, LaunchCapture, LaunchClear, LaunchSave, LaunchRun, LaunchLink, ToggleOpen,
         LaunchArgsLabel, LaunchArgs, LaunchCopy, LaunchSourceLabel, LaunchSource,
         LaunchHomeResolution, LaunchHomeRate, LaunchGameResolution, LaunchGameRate,
+        LaunchGameHdrLabel, LaunchGameHdr, LaunchHomeHdrLabel, LaunchHomeHdr,
         ToggleHeading = 480, ToggleBack, ToggleMonitorLabel, ToggleMonitor, ToggleRefresh, ToggleState, ToggleFirstLabel, ToggleFirst,
         ToggleSecondLabel, ToggleSecond, ToggleKeyLabel, ToggleKey, ToggleCapture, ToggleClear, ToggleSave, ToggleRun,
         ToggleSourceLabel, ToggleSource, ToggleFirstResolution, ToggleFirstRate, ToggleSecondResolution, ToggleSecondRate
