@@ -23,7 +23,7 @@ internal sealed record FormatToggle(string Monitor, string Name, DisplayFormat F
         if (!LaunchProfile.Acquire(owner, 0)) throw new RestUnavailableException("LaunchTransitionBusy");
         try
         {
-            var state = FormatCatalog.Read(DualDisplay.Find(Monitor), First.Source);
+            var state = MonitorModeCache.ForAction(DualDisplay.Find(Monitor), First.Source);
             if (!state.Modes.Contains(First) || !state.Modes.Contains(Second)) throw new RestUnavailableException("LaunchUnavailable");
             bool changed = false;
             try { LaunchProfile.EnsureMode(Monitor, Next(state.Current), ref changed); }

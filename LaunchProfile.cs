@@ -134,7 +134,7 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
             ProfileProcess process;
             try
             {
-                var initial = FormatCatalog.Read(DualDisplay.Find(Monitor), Game.Source);
+                var initial = MonitorModeCache.ForAction(DualDisplay.Find(Monitor), Game.Source);
                 if (!initial.Modes.Contains(Home) || !initial.Modes.Contains(Game)) throw new RestUnavailableException("LaunchUnavailable");
                 bool changed = false;
                 try
@@ -196,8 +196,9 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
         // The EDID and even the Windows display path can change during a Dual Mode transition.
         // Read a fresh handle each time. Never issue the mode change again while the panel reconnects.
         var timer = Stopwatch.StartNew();
-        bool submitted = false, timingSet = false;
-        int steady = 0;
+        bool submitted = false;
+        DisplayTiming.DesktopState? beforeSwitch = null, lastDesktop = null;
+        long switchedAt = 0, stableSince = 0;
         while (timer.Elapsed < TimeSpan.FromSeconds(25))
         {
             try
@@ -208,18 +209,27 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
                     int value = ch.Current();
                     if (value != wanted && !submitted)
                     {
+                        beforeSwitch = DisplayTiming.ReadDesktop(display);
+                        switchedAt = timer.ElapsedMilliseconds;
                         submitted = true;
                         ch.Write(wanted);
                     }
                     return value == wanted;
                 });
-                if (selected && DisplayTiming.Ready(display, wanted, timer.ElapsedMilliseconds > 3500, ref timingSet))
+                // The monitor confirms the hardware format. Windows restores its own desktop
+                // configuration for that format, which can use any resolution or refresh rate.
+                var desktop = selected ? DisplayTiming.ReadDesktop(display) : null;
+                long now = timer.ElapsedMilliseconds;
+                if (desktop != lastDesktop)
                 {
-                    if (++steady == 2) return;
+                    lastDesktop = desktop;
+                    stableSince = now;
                 }
-                else steady = 0;
+                else if (desktop.HasValue && (!submitted ||
+                    (now - stableSince >= 1000 && (desktop != beforeSwitch || now - switchedAt >= 3500))))
+                    return;
             }
-            catch (Exception e) when (e is Win32Exception or RestUnavailableException) { steady = 0; }
+            catch (Exception e) when (e is Win32Exception or RestUnavailableException) { lastDesktop = null; }
             finally { changeAttempted |= submitted; }
             Thread.Sleep(400);
         }

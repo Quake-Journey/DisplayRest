@@ -177,6 +177,7 @@ internal static class ProfileStore
             }
         }
         _location = target;
+        MonitorModeCache.StorageChanged();
         return next.Settings;
     });
 

@@ -40,7 +40,7 @@ internal static unsafe class NvidiaDdc
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { return false; }
     }
 
-    internal sealed record Port(nint Gpu, uint Mask, DisplayOutput.AdapterId Adapter, ushort Manufacturer, ushort Product)
+    internal sealed record Port(nint Gpu, uint Mask, DisplayOutput.AdapterId Adapter, ushort Manufacturer, ushort Product, uint Serial = 0)
     {
         private void Io(uint api, Span<byte> data)
         {
@@ -84,7 +84,35 @@ internal static unsafe class NvidiaDdc
             return seed;
         }
     }
-    internal static List<Port> Ports()
+    // GDI source to physical output is a driver lookup. It never requests an EDID or sends I2C traffic.
+    internal static Port? SourcePort(DualDisplay.Device device)
+    {
+        if (!Ready.Value) return null;
+        var displayId = (delegate* unmanaged[Cdecl]<byte*, uint*, int>)Query(0xae457190);
+        var gpuAndOutput = (delegate* unmanaged[Cdecl]<uint, nint*, uint*, int>)Query(0x112ba1a5);
+        uint id, mask;
+        nint gpu;
+        fixed (byte* name = System.Text.Encoding.ASCII.GetBytes(device.Source + "\0"))
+        {
+            if (displayId == null || gpuAndOutput == null || displayId(name, &id) != 0 ||
+                gpuAndOutput(id, &gpu, &mask) != 0 || mask == 0) return null;
+        }
+        DisplayOutput.AdapterId adapter;
+        if (((delegate* unmanaged[Cdecl]<nint, DisplayOutput.AdapterId*, int>)Query(0x0ff07fde))(gpu, &adapter) != 0 ||
+            !adapter.Equals(device.Path.Target.Adapter)) return null;
+        return new(gpu, mask, adapter, device.Manufacturer, device.Product, device.WindowsSerial ?? 0);
+    }
+
+    internal static Port? OpenOutput(DualDisplay.Device device, uint mask)
+    {
+        if (device.UniqueSource && SourcePort(device) is { } mapped)
+            return mapped.Mask == mask ? mapped : null;
+        var adapter = device.Path.Target.Adapter;
+        return Match(Ports((a, m) => a.Equals(adapter) && m == mask), adapter, device.Manufacturer,
+            device.Product, device.Source, device.UniqueSource);
+    }
+
+    internal static List<Port> Ports(Func<DisplayOutput.AdapterId, uint, bool>? include = null)
     {
         var result = new List<Port>();
         if (!Ready.Value) return result;
@@ -101,11 +129,12 @@ internal static unsafe class NvidiaDdc
             for (int bit = 0; bit < 32; bit++)
             {
                 uint output = 1u << bit;
-                if ((mask & output) == 0) continue;
+                if ((mask & output) == 0 || (include != null && !include(adapter, output))) continue;
                 var edid = new Edid { Version = (uint)sizeof(Edid) | (1u << 16) };
                 if (((delegate* unmanaged[Cdecl]<nint, uint, Edid*, int>)Query(0x37d32e69))(gpu, output, &edid) == 0)
                     result.Add(new(gpu, output, adapter, (ushort)(edid.Data[8] | edid.Data[9] << 8),
-                        (ushort)(edid.Data[10] | edid.Data[11] << 8)));
+                        (ushort)(edid.Data[10] | edid.Data[11] << 8),
+                        (uint)(edid.Data[12] | edid.Data[13] << 8 | edid.Data[14] << 16 | edid.Data[15] << 24)));
             }
         }
         return result;

@@ -38,7 +38,7 @@ internal sealed partial class MainWindow
             (Control.ToggleKeyLabel, "IdleKeyLabel"), (Control.ToggleSave, "LaunchSave"), (Control.ToggleRun, "ToggleRun"),
             (Control.ToggleSourceLabel, "ModeSource"));
         SetTips((Control.ToggleOpen, "ToggleTip"), (Control.ToggleBack, "LaunchTip"), (Control.ToggleMonitor, "LaunchMonitorTip"),
-            (Control.ToggleRefresh, "RefreshTip"), (Control.ToggleFirst, "ToggleTip"), (Control.ToggleSecond, "ToggleTip"),
+            (Control.ToggleRefresh, "ModeRefreshTip"), (Control.ToggleFirst, "ToggleTip"), (Control.ToggleSecond, "ToggleTip"),
             (Control.ToggleSave, "ToggleSaveTip"), (Control.ToggleRun, "ToggleTip"), (Control.ToggleSource, "ModeSourceTip"));
         SetModePickerTips(ToggleFirstPicker, ToggleSecondPicker);
         RenderToggleDevices();
@@ -61,13 +61,15 @@ internal sealed partial class MainWindow
         EnableWindow(_controls[Control.ToggleSave], count >= 2 || _settings.FindToggle(_toggleMonitor) != null);
     }
 
-    private void ReadToggleDevices()
+    private void ReadToggleDevices(bool refresh = false)
     {
         int generation = ++_toggleGeneration;
-        _toggleFormats.Update([]);
-        _toggleError = null;
-        RenderToggleDevices();
-        ReadMonitorFormats(_toggleMonitor, (devices, device, catalogs, error) =>
+        ReadMonitorFormats(_toggleMonitor, refresh, () =>
+        {
+            _toggleFormats.Update([]);
+            _toggleError = UiText.Get("LaunchReading");
+            RenderToggleDevices();
+        }, (devices, device, catalogs, error) =>
         {
             if (generation != _toggleGeneration) return;
             _toggleDevices = devices;
@@ -139,7 +141,7 @@ internal sealed partial class MainWindow
         switch (id)
         {
             case Control.ToggleBack: ShowPage(Page.Launch); break;
-            case Control.ToggleRefresh: ReadToggleDevices(); break;
+            case Control.ToggleRefresh: ReadToggleDevices(refresh: true); break;
             case Control.ToggleCapture: BeginCapture(CommandTarget.ToggleFormat); break;
             case Control.ToggleClear: StopCapture(); _toggleShortcut = null; _toggleDirty = true; RenderActionShortcuts(); break;
             case Control.ToggleSave: SaveToggle(); break;

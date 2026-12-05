@@ -51,7 +51,7 @@ internal sealed record FormatCatalog(DisplayFormat Current, DisplayFormat[] Mode
 
     internal DisplayFormat[] Rates((uint Width, uint Height) size) =>
         Modes.Where(m => m.Driver is { } driver && driver.Size == size).ToArray();
-    internal static FormatCatalog[] Discover(DualDisplay.Device device)
+    internal static FormatCatalog[] Discover(DualDisplay.Device device, FormatCatalog? knownDriver = null)
     {
         if (!device.Active) throw new RestUnavailableException("LaunchInactive");
         var catalogs = new List<FormatCatalog>(2);
@@ -60,7 +60,7 @@ internal sealed record FormatCatalog(DisplayFormat Current, DisplayFormat[] Mode
             try { catalogs.Add(Read(device, FormatSource.Monitor)); }
             catch (Exception e) when (e is RestUnavailableException or Win32Exception) { }
         }
-        try { catalogs.Add(Read(device, FormatSource.Windows)); }
+        try { catalogs.Add(knownDriver ?? Read(device, FormatSource.Windows)); }
         catch (RestUnavailableException) when (catalogs.Count > 0) { }
         return catalogs.ToArray();
     }

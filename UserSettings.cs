@@ -113,7 +113,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null,
     CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null,
     Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat, LaunchProfile[]? LaunchProfiles = null,
-    FormatToggle[]? FormatToggles = null)
+    FormatToggle[]? FormatToggles = null, Dictionary<string, SavedMonitorModes>? MonitorModes = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -235,7 +235,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
         return null;
     }
 
-    internal void Save() => ProfileStore.Change(p => p.Settings = this);
+    internal void Save() => ProfileStore.Change(p => p.Settings = this with { MonitorModes = p.Settings.MonitorModes });
     internal LaunchProfile[] Launches => LaunchProfiles ?? [];
     internal LaunchProfile? FindLaunch(Guid id) => Array.Find(Launches, profile => profile.Id == id);
     internal FormatToggle[] Toggles => FormatToggles ?? [];

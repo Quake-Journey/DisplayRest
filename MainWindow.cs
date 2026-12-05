@@ -85,7 +85,7 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _toggleDirty || _launchDirty || _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited;
+    internal bool HasPendingEdits => _toggleDirty || LaunchEdited || _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
         Action<UserSettings> change, Action<UserSettings, bool> switchProfile, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
@@ -392,7 +392,7 @@ internal sealed partial class MainWindow : IDisposable
         }
         if (target == CommandTarget.Launch)
         {
-            if (LaunchKeyAvailable(shortcut)) { _launchShortcut = shortcut; _launchDirty = true; RenderActionShortcuts(); }
+            if (LaunchKeyAvailable(shortcut)) { _launchShortcut = shortcut; RenderActionShortcuts(); EnableLaunchLink(); }
             return;
         }
         if (target == CommandTarget.KeyMap)

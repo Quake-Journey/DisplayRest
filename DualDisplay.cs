@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.IO;
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Threading;
 using static DisplayRest.DisplayOutput;
@@ -12,8 +14,19 @@ namespace DisplayRest;
 internal static unsafe class DualDisplay
 {
     internal sealed record Device(string Key, string Name, bool Primary, bool Lg, ushort Product, string Source,
-        bool UniqueSource, PathInfo Path, NvidiaDdc.Port? Port)
+        bool UniqueSource, PathInfo Path, NvidiaDdc.Port? Port, string DevicePath = "", ushort Manufacturer = 0)
     {
+        internal string? StoredId { get; init; }
+        internal uint? WindowsSerial { get; init; }
+        internal string WindowsIdentity
+        {
+            get
+            {
+                var parts = DevicePath.Split('#');
+                if (Gx39 && parts.Length >= 3) parts[1] = "LG-39GX950B";
+                return $"{ProfileStore.MachineKey}|{(parts.Length >= 3 ? string.Join("#", parts) : Key)}|{WindowsSerial:X8}".ToUpperInvariant();
+            }
+        }
         internal bool Gx39 => Lg && Product is (>= 30817 and <= 30819) or (>= 30824 and <= 30832);
         internal bool Active => (Path.Flags & 1) != 0;
     }
@@ -32,9 +45,51 @@ internal static unsafe class DualDisplay
 
     internal static Device[] Devices()
     {
+        return BindPorts(WindowsDevices());
+    }
+
+    internal static Device[] BindPorts(Device[] devices, Func<AdapterId, uint, bool>? include = null)
+    {
+        List<NvidiaDdc.Port>? ports = null;
+        var result = new Device[devices.Length];
+        for (int i = 0; i < devices.Length; i++)
+        {
+            var d = devices[i];
+            var target = d.Path.Target;
+            NvidiaDdc.Port? port = null;
+            if (d.Key.Contains("VEN_10DE", StringComparison.OrdinalIgnoreCase) || d.Key.StartsWith("session:"))
+            {
+                if (d.UniqueSource) port = NvidiaDdc.SourcePort(d);
+                if (port == null)
+                {
+                    ports ??= NvidiaDdc.Ports(include);
+                    port = NvidiaDdc.Match(ports, target.Adapter, d.Manufacturer, d.Product, d.Source, d.UniqueSource);
+                }
+            }
+            result[i] = port == null ? d : d with { Key = $"{AdapterKey(target)}/nv/{port.Mask:X8}", Port = port };
+        }
+        return result;
+    }
+
+    // This is the EDID Windows already stored when the monitor was installed.
+    private static uint? StoredSerial(string devicePath)
+    {
+        var parts = devicePath.Split('#');
+        if (parts.Length < 3) return null;
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\DISPLAY\" +
+                parts[1] + "\\" + parts[2] + @"\Device Parameters");
+            return key?.GetValue("EDID") is byte[] { Length: >= 16 } bytes ? BitConverter.ToUInt32(bytes, 12) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+    }
+
+    // DisplayConfig describes Windows' connected endpoints without probing the monitor.
+    internal static Device[] WindowsDevices()
+    {
         var result = new List<Device>();
         var paths = DisplayOutput.Read().Select(m => m.Routes[0]).ToArray();
-        var ports = NvidiaDdc.Ports();
         string primary = PrimarySource();
         foreach (var path in paths)
         {
@@ -47,10 +102,9 @@ internal static unsafe class DualDisplay
             string name = new(target.FriendlyName), devicePath = new(target.DevicePath);
             bool lg = devicePath.Contains("#GSM", StringComparison.OrdinalIgnoreCase);
             bool unique = active && paths.Count(p => (p.Flags & 1) != 0 && p.Source.Adapter.Equals(path.Source.Adapter) && p.Source.Id == path.Source.Id) == 1;
-            var port = NvidiaDdc.Match(ports, t.Adapter, target.EdidManufacturer, target.EdidProduct, gdi, unique);
-            string key = AdapterKey(t) + (port != null ? $"/nv/{port.Mask:X8}" : $"/output/{t.Technology}/{target.Connector}/{t.Id}");
+            string key = $"{AdapterKey(t)}/output/{t.Technology}/{target.Connector}/{t.Id}";
             result.Add(new(key, name.Length == 0 ? UiText.Get("UnnamedDisplay", t.Id) : name,
-                active && gdi.Length > 0 && gdi == primary && (unique || FirstPhysicalPath(gdi, devicePath)), lg, target.EdidProduct, gdi, unique, path, port));
+                active && gdi.Length > 0 && gdi == primary && (unique || FirstPhysicalPath(gdi, devicePath)), lg, target.EdidProduct, gdi, unique, path, null, devicePath, target.EdidManufacturer) { WindowsSerial = StoredSerial(devicePath) });
         }
         return result.OrderByDescending(m => m.Primary).ThenBy(m => m.Name).ToArray();
     }
@@ -69,7 +123,7 @@ internal static unsafe class DualDisplay
         return EnumDisplayDevices(source, 0, ref d, 1) && Keys.Equals(new string(d.Id), path);
     }
 
-    internal static Device Find(string key) => Devices().FirstOrDefault(d => Keys.Equals(d.Key, key))
+    internal static Device Find(string key) => MonitorModeCache.FindConnected(key)
         ?? throw new RestUnavailableException("LaunchDisconnected");
 
     internal static State ReadCatalog(Device device)
@@ -109,6 +163,8 @@ internal static unsafe class DualDisplay
         internal Channel(Device d)
         {
             _port = d.Port;
+            if (_port == null && MonitorModeCache.PortMask(d.Key) is uint mask)
+                _port = NvidiaDdc.OpenOutput(d, mask) ?? throw new RestUnavailableException("LaunchDisconnected");
             if (_port == null && d.UniqueSource) _handle = PhysicalHandle(d.Source);
             if (_port == null && _handle == 0) throw new RestUnavailableException("LaunchUnsupported");
         }

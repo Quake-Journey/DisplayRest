@@ -10,14 +10,7 @@ namespace DisplayRest;
 
 internal static unsafe class DisplayTiming
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Preferred
-    {
-        internal Header Header;
-        internal uint Width, Height;
-        internal ulong PixelRate;
-        internal uint HNum, HDen, VNum, VDen, ActiveW, ActiveH, TotalW, TotalH, Standard, Scan;
-    }
+    internal readonly record struct DesktopState(ushort Product, string Source, DriverMode Mode, uint SignalRate, uint SignalDivisor);
     [StructLayout(LayoutKind.Explicit, Size = 220, CharSet = CharSet.Unicode)]
     private struct Mode
     {
@@ -96,33 +89,14 @@ internal static unsafe class DisplayTiming
             throw new RestUnavailableException(WindowsNative.IsInputDesktop() ? "ModeDriverRejected" : "ModeDesktopInactive");
     }
 
-    internal static bool Ready(DualDisplay.Device display, int wanted, bool correct, ref bool timingSet)
+    internal static DesktopState? ReadDesktop(DualDisplay.Device display)
     {
-        var target = display.Path.Target;
-        var pref = new Preferred { Header = new() { Type = 3, Size = (uint)sizeof(Preferred), Adapter = target.Adapter, Id = target.Id } };
-        if (DisplayConfigGetDeviceInfo(&pref) != 0 || pref.Width == 0 || pref.Height == 0) return false;
-        double hz = display.Gx39 ? (wanted >> 8 == 0x21 ? 330 : 165) : Rate(pref.VNum, pref.VDen);
-        if (hz <= 1) return false;
+        if (!display.Active || display.Source.Length == 0) return null;
         var active = new Mode { Size = (ushort)sizeof(Mode) };
-        if (!EnumDisplaySettingsW(display.Source, -1, ref active)) return false;
-        double actual = Rate(target.RefreshNumerator, target.RefreshDenominator);
-        if (actual == 0 && display.UniqueSource) actual = active.Hz;
-        if (Math.Abs(actual - hz) <= 1 && (!display.UniqueSource || (active.Width == pref.Width && active.Height == pref.Height))) return true;
-        if (!correct || timingSet || !display.UniqueSource) return false;
-        var mode = new Mode { Size = (ushort)sizeof(Mode) };
-        for (int i = 0; EnumDisplaySettingsW(display.Source, i, ref mode); i++)
-        {
-            if (mode.Width != pref.Width || mode.Height != pref.Height || Math.Abs(mode.Hz - hz) > 1 || mode.Bits != active.Bits) continue;
-            mode.Fields = 0x80000 | 0x100000 | 0x400000; // width, height, refresh only
-            if (ChangeDisplaySettingsExW(display.Source, ref mode, 0, 2, 0) == 0)
-            {
-                timingSet = ChangeDisplaySettingsExW(display.Source, ref mode, 0, 0, 0) == 0;
-                break;
-            }
-        }
-        return false;
+        if (!EnumDisplaySettingsW(display.Source, -1, ref active) || !active.Format.Valid) return null;
+        var target = display.Path.Target;
+        return new(display.Product, display.Source, active.Format, target.RefreshNumerator, target.RefreshDenominator);
     }
-    private static double Rate(uint num, uint den) => den == 0 ? 0 : (double)num / den;
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern bool EnumDisplaySettingsW(string device, int index, ref Mode mode);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]

@@ -165,6 +165,15 @@ internal sealed class App
     {
         switch (message)
         {
+            case 0x007E: // WM_DISPLAYCHANGE
+            case 0x0219 when wParam == 7: // DBT_DEVNODES_CHANGED
+                MonitorModeCache.TopologyChanged();
+                SetTimer(window, 6, 650);
+                return 0;
+            case TimerMessage when wParam == 6:
+                KillTimer(window, 6);
+                MonitorModeCache.DiscoverConnected();
+                return 0;
             case ProcessActions:
                 while (!_exitRequested && _messages.TryDequeue(out var action))
                     action();

@@ -11,7 +11,18 @@ internal sealed partial class MainWindow
     private string? _launchMonitor, _launchMonitorName;
     private int _launchGeneration;
     private Shortcut? _launchShortcut;
-    private bool _launchDirty;
+    private readonly record struct LaunchModes(string? Monitor, DisplayFormat Home, DisplayFormat Game);
+    private LaunchModes _loadedLaunchModes;
+    private LaunchModes CurrentLaunchModes => new(_launchMonitor, _launchFormats.First, _launchFormats.Second);
+    private bool LaunchEdited
+    {
+        get
+        {
+            var profile = _settings.FindLaunch(_launchId);
+            return CurrentLaunchModes != _loadedLaunchModes || _launchShortcut != profile?.Shortcut ||
+                Read(Control.LaunchName) != (profile?.Name ?? "") || Read(Control.LaunchPath) != (profile?.Executable ?? "");
+        }
+    }
     private DualDisplay.Device[] _launchDevices = [];
     private readonly FormatChoices _launchFormats = new();
     private string? _launchError;
@@ -54,7 +65,7 @@ internal sealed partial class MainWindow
             (Control.LaunchHomeLabel, "LaunchHomeMode"), (Control.LaunchKeyLabel, "IdleKeyLabel"),
             (Control.LaunchSave, "LaunchSave"), (Control.LaunchRun, "PresetRun"), (Control.LaunchLink, "LaunchLink"),
             (Control.LaunchArgsLabel, "LaunchArgs"), (Control.LaunchCopy, "LaunchCopy"), (Control.LaunchSourceLabel, "ModeSource"));
-        SetTips((Control.TabLaunch, "LaunchTip"), (Control.LaunchMonitor, "LaunchMonitorTip"), (Control.LaunchRefresh, "RefreshTip"),
+        SetTips((Control.TabLaunch, "LaunchTip"), (Control.LaunchMonitor, "LaunchMonitorTip"), (Control.LaunchRefresh, "ModeRefreshTip"),
             (Control.LaunchPick, "LaunchPickTip"), (Control.LaunchNew, "LaunchNewTip"), (Control.LaunchDelete, "LaunchDeleteTip"),
             (Control.LaunchName, "LaunchNameTip"), (Control.LaunchPath, "LaunchPathTip"), (Control.LaunchBrowse, "LaunchPathTip"),
             (Control.LaunchGame, "LaunchGameTip"), (Control.LaunchHome, "LaunchHomeTip"), (Control.LaunchSave, "LaunchSaveTip"),
@@ -101,18 +112,23 @@ internal sealed partial class MainWindow
         EnableLaunchLink();
     }
 
-    private void ReadLaunchDevices()
+    private void ReadLaunchDevices(bool refresh = false)
     {
         int generation = ++_launchGeneration;
-        _launchFormats.Update([]);
-        _launchError = null;
-        RenderLaunchDevices();
-        ReadMonitorFormats(_launchMonitor, (devices, device, catalogs, error) =>
+        ReadMonitorFormats(_launchMonitor, refresh, () =>
+        {
+            _launchFormats.Update([]);
+            _launchError = UiText.Get("LaunchReading");
+            RenderLaunchDevices();
+        }, (devices, device, catalogs, error) =>
         {
             if (generation != _launchGeneration) return;
+            bool modesUnedited = CurrentLaunchModes == _loadedLaunchModes;
             _launchDevices = devices;
             if (device != null) { _launchMonitor = device.Key; _launchMonitorName = device.Name; }
             _launchFormats.Update(catalogs);
+            // The initially selected display and its default modes can arrive after the draft opens.
+            if (modesUnedited) _loadedLaunchModes = CurrentLaunchModes;
             _launchError = error;
             RenderLaunchDevices();
         });
@@ -130,14 +146,14 @@ internal sealed partial class MainWindow
         _launchShortcut = profile?.Shortcut;
         Text(Control.LaunchName, profile?.Name ?? "");
         Text(Control.LaunchPath, profile?.Executable ?? "");
-        _launchDirty = false;
+        _loadedLaunchModes = CurrentLaunchModes;
         _updating = updating;
         RenderLaunchList();
         RenderActionShortcuts();
         ReadLaunchDevices();
     }
 
-    private bool ConfirmLaunchDiscard() => (!_launchDirty || MessageBox(Handle, UiText.Get("LaunchDiscard"), App.Name, 0x124) == 6);
+    private bool ConfirmLaunchDiscard() => !LaunchEdited || MessageBox(Handle, UiText.Get("LaunchDiscard"), App.Name, 0x124) == 6;
 
     private bool LaunchKeyAvailable(Shortcut key) => FormatKeyAvailable(key, new(CommandTarget.Launch, _launchId));
 
@@ -171,7 +187,7 @@ internal sealed partial class MainWindow
         _launchId = profile.Id;
         Text(Control.LaunchName, name);
         Text(Control.LaunchPath, file);
-        _launchDirty = false;
+        _loadedLaunchModes = CurrentLaunchModes;
         RenderLaunchList();
         return profile;
     }
@@ -184,12 +200,12 @@ internal sealed partial class MainWindow
     }
 
     private void EnableLaunchLink() => EnableWindow(_controls[Control.LaunchLink],
-        _launchFormats.Selected != null || (!_launchDirty && _launchId != Guid.Empty));
+        _launchFormats.Selected != null || (!LaunchEdited && _launchId != Guid.Empty));
 
     private void CreateLaunchLink()
     {
         var profile = _settings.FindLaunch(_launchId);
-        if (_launchDirty || profile == null) profile = SaveLaunch();
+        if (LaunchEdited || profile == null) profile = SaveLaunch();
         else if (!UniqueLaunchName(profile.Name)) return;
         if (profile == null) return;
         string path = TaskbarMenu.CreateProfileShortcut(profile, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
@@ -200,7 +216,6 @@ internal sealed partial class MainWindow
     {
         if (notification == 0x300 && id is Control.LaunchName or Control.LaunchPath)
         {
-            _launchDirty = true;
             RenderLaunchCommand();
             EnableLaunchLink();
             return true;
@@ -210,21 +225,21 @@ internal sealed partial class MainWindow
             int index = ComboIndex(id);
             if (id == Control.LaunchPick)
             {
-                if (ConfirmLaunchDiscard()) LoadLaunch(_settings.Launches.ElementAtOrDefault(index - 1));
+                var next = _settings.Launches.ElementAtOrDefault(index - 1);
+                if (index < 0 || (next?.Id ?? Guid.Empty) == _launchId) return true;
+                if (ConfirmLaunchDiscard()) LoadLaunch(next);
                 else RenderLaunchList();
             }
             else if (id == Control.LaunchMonitor && _launchDevices.ElementAtOrDefault(index) is { } device && !DisplayOutput.Keys.Equals(_launchMonitor, device.Key))
             {
                 _launchMonitor = device.Key; _launchMonitorName = device.Name;
                 _launchFormats.Load();
-                _launchDirty = true;
                 ReadLaunchDevices();
             }
             else if ((id == Control.LaunchSource && _launchFormats.SelectSource(index)) ||
                 ChooseFormat(id, index, LaunchHomePicker, _launchFormats, true) ||
                 ChooseFormat(id, index, LaunchGamePicker, _launchFormats, false))
             {
-                _launchDirty = true;
                 RenderLaunchDevices();
             }
             return true;
@@ -234,7 +249,7 @@ internal sealed partial class MainWindow
         {
             switch (id)
             {
-                case Control.LaunchRefresh: ReadLaunchDevices(); break;
+                case Control.LaunchRefresh: ReadLaunchDevices(refresh: true); break;
                 case Control.LaunchNew: if (ConfirmLaunchDiscard()) LoadLaunch(null); break;
                 case Control.LaunchDelete:
                     if (_settings.FindLaunch(_launchId) is { } saved && MessageBox(Handle, UiText.Get("LaunchDeleteConfirm", saved.Name), App.Name, 0x124) == 6 &&
@@ -244,7 +259,7 @@ internal sealed partial class MainWindow
                     if (PickExecutable() is { } path) Text(Control.LaunchPath, path);
                     break;
                 case Control.LaunchCapture: BeginCapture(CommandTarget.Launch); break;
-                case Control.LaunchClear: StopCapture(); _launchShortcut = null; _launchDirty = true; RenderActionShortcuts(); break;
+                case Control.LaunchClear: StopCapture(); _launchShortcut = null; RenderActionShortcuts(); EnableLaunchLink(); break;
                 case Control.LaunchSave: if (SaveLaunch() != null) SetStatus("SettingsSaved"); break;
                 case Control.LaunchRun: if (SaveLaunch() is { } p) _execute(new(CommandTarget.Launch, p.Id), true); break;
                 case Control.LaunchLink: CreateLaunchLink(); break;

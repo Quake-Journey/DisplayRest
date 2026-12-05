@@ -1,5 +1,11 @@
 # PC Rest
 
+В **1.7.1** при аппаратном переключении Dual Modes PC Rest меняет только формат монитора. Windows и видеодрайвер восстанавливают свои параметры рабочего стола отдельно для каждого режима. Например, для режима 165 Гц можно выбрать 3840×2160, а для режима 330 Гц — 1920×1080 или NVIDIA DLDSR. Это работает и в игровых профилях, и при ручном переключении. Чтобы профиль сам задавал разрешение и частоту, выбери **Windows · драйвер**.
+
+PC Rest сохраняет список режимов каждого обнаруженного активного монитора в реестре или в переносном INI. После перезапуска вкладки **Профили запуска** и **Ручное переключение** открывают сохранённый список без опроса монитора по видеокабелю. Кнопка **Обновить** перечитывает режимы выбранного экрана. Если подключить новый экран, PC Rest прочитает его отдельно, в том числе при работе в трее.
+
+Редактор игровых профилей спрашивает об отмене, только если в профиле остались изменения. Можно щёлкнуть в пустом поле или вернуть прежнее значение, а затем выбрать другой профиль или закрыть окно без подтверждения.
+
 В **1.7** сохранённый игровой профиль запускается по имени из командной строки, в том числе при закрытом PC Rest.
 
 ~~~cmd
@@ -62,6 +68,12 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.7.1**, hardware Dual Modes switching changes only the monitor format. Windows and the graphics driver restore their desktop settings separately for each mode. For example, the 165 Hz mode can use 3840×2160 and the 330 Hz mode can use 1920×1080 or an NVIDIA DLDSR resolution. This applies to game profiles and manual switching. Select **Windows · driver** to have the profile set a specific resolution and refresh rate.
+
+PC Rest saves each active monitor’s mode list in the registry or the portable INI file. After a restart, game profiles and manual switching use that list without querying the monitor over the video cable. Click **Refresh** on either page to reread the selected display. Plugging in a new display reads its modes separately, even while PC Rest is in the tray.
+
+The game profile editor asks before discarding changes only when the profile still has edits. You can click an empty field or revert a value, then switch profiles or close the window without a prompt.
 
 In **1.7**, run a saved game profile by name from the command line, including when PC Rest is closed.
 

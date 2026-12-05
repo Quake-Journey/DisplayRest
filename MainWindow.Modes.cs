@@ -59,9 +59,9 @@ internal sealed partial class MainWindow
         bool gx39 = device?.Gx39 == true;
         RenderModePicker(first, catalog, choices.First, gx39);
         RenderModePicker(second, catalog, choices.Second, gx39);
-        Text(status, catalog == null ? error ?? UiText.Get("LaunchReading") :
+        Text(status, error ?? (catalog == null ? "" :
             !catalog.Modes.Contains(choices.First) || !catalog.Modes.Contains(choices.Second) ? UiText.Get("ModeReselect") :
-                UiText.Get("LaunchCurrent", catalog.Current.Describe(gx39)));
+                UiText.Get("LaunchCurrent", catalog.Current.Describe(gx39))));
     }
 
     private void RenderModePicker(ModePicker picker, FormatCatalog? catalog, DisplayFormat selected, bool gx39)
@@ -101,26 +101,23 @@ internal sealed partial class MainWindow
         return choices.SelectMode(next, first);
     }
 
-    private void ReadMonitorFormats(string? key, Action<DualDisplay.Device[], DualDisplay.Device?, FormatCatalog[], string?> complete)
+    private void ReadMonitorFormats(string? key, bool refresh, Action loading,
+        Action<DualDisplay.Device[], DualDisplay.Device?, FormatCatalog[], string?> complete)
     {
-        Task.Run(() =>
+        var read = MonitorModeCache.Select(key, refresh);
+        if (read.IsCompletedSuccessfully) Deliver(read.Result);
+        else
         {
-            DualDisplay.Device[] devices = [];
-            DualDisplay.Device? device = null;
-            FormatCatalog[] catalogs = [];
-            Exception? error = null;
-            try
-            {
-                devices = DualDisplay.Devices();
-                device = key == null ? devices.FirstOrDefault(d => d.Primary) : devices.FirstOrDefault(d => DisplayOutput.Keys.Equals(key, d.Key));
-                if (device == null) throw new RestUnavailableException("LaunchDisconnected");
-                catalogs = FormatCatalog.Discover(device);
-            }
-            catch (Exception e) { error = e; }
-            _post(() =>
-            {
-                if (_initialized) complete(devices, device, catalogs, error == null ? null : LaunchProfile.Error(error));
-            });
-        });
+            loading();
+            _ = Finish();
+        }
+
+        async Task Finish()
+        {
+            var selection = await read.ConfigureAwait(false);
+            _post(() => { if (_initialized) Deliver(selection); });
+        }
+        void Deliver(MonitorModeCache.Selection selection) => complete(selection.Devices, selection.Device,
+            selection.Snapshot.Catalogs, selection.Snapshot.Error is { } e ? LaunchProfile.Error(e) : null);
     }
 }
