@@ -285,7 +285,7 @@ internal sealed partial class MainWindow
                         Save(_settings with { LaunchProfiles = _settings.Launches.Where(p => p.Id != _launchId).ToArray() })) LoadLaunch(null);
                     break;
                 case Control.LaunchBrowse:
-                    if (PickExecutable() is { } path) Text(Control.LaunchPath, path);
+                    if (PickFile() is { } path) Text(Control.LaunchPath, path);
                     break;
                 case Control.LaunchCapture: BeginCapture(CommandTarget.Launch); break;
                 case Control.LaunchClear: StopCapture(); _launchShortcut = null; RenderActionShortcuts(); EnableLaunchLink(); break;

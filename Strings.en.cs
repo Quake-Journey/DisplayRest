@@ -4,6 +4,21 @@ internal static partial class UiText
 {
     private static string? EN(string key) => key switch
     {
+        "Gx45Native" => "Native · up to 165 Hz",
+        "Gx45Fast" => "Dual Mode · up to 330 Hz",
+        "Diagnostics" => "Diagnostics",
+        "DiagnosticsBack" => "Back to settings",
+        "DiagnosticsHint" => "Choose a display and click Query monitor to read its DDC/CI reply. Select lines and press Ctrl+C to copy an excerpt.",
+        "DiagnosticsProbe" => "Query monitor",
+        "DiagnosticsProbeTip" => "Read the selected monitor over the display cable. This can take a few seconds.",
+        "DiagnosticsRefreshTip" => "Read the current Windows display information and saved formats. You can compare reports before and after a manual switch.",
+        "DiagnosticsCopy" => "Copy all",
+        "DiagnosticsCopyTip" => "Copy the entire displayed report to the clipboard.",
+        "DiagnosticsSave" => "Save as .txt…",
+        "DiagnosticsSaveTip" => "Choose where to save the displayed report as a UTF-8 text file.",
+        "DiagnosticsReading" => "Reading display information…",
+        "DiagnosticsSaved" => "Report saved.",
+        "DiagnosticsError" => "Could not complete the report operation. {0}",
         "LaunchInactive" => "This monitor is connected. Enable its output in Windows to control its format.",
         "LaunchRestoreFailed" => "Could not restore the original mode. {0}",
         "ToggleOpen" => "Manual switching",

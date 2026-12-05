@@ -4,6 +4,21 @@ internal static partial class UiText
 {
     private static string? RU(string key) => key switch
     {
+        "Gx45Native" => "Основной · до 165 Гц",
+        "Gx45Fast" => "Двойной режим · до 330 Гц",
+        "Diagnostics" => "Диагностика",
+        "DiagnosticsBack" => "К настройкам",
+        "DiagnosticsHint" => "Выбери дисплей и нажми «Опросить монитор» для ответа по DDC/CI. Выделенные строки можно скопировать через Ctrl+C.",
+        "DiagnosticsProbe" => "Опросить монитор",
+        "DiagnosticsProbeTip" => "Прочитать ответ выбранного дисплея по видеокабелю. Сбор может занять несколько секунд.",
+        "DiagnosticsRefreshTip" => "Перечитать данные Windows и сохранённые форматы. Можно сравнить отчёты до и после ручного переключения.",
+        "DiagnosticsCopy" => "Копировать всё",
+        "DiagnosticsCopyTip" => "Скопировать весь показанный отчёт в буфер обмена.",
+        "DiagnosticsSave" => "Сохранить в .txt…",
+        "DiagnosticsSaveTip" => "Выбрать, куда сохранить показанный отчёт в текстовом файле UTF-8.",
+        "DiagnosticsReading" => "Читаю сведения о дисплеях…",
+        "DiagnosticsSaved" => "Отчёт сохранён.",
+        "DiagnosticsError" => "Не удалось выполнить операцию с отчётом. {0}",
         "LaunchInactive" => "Монитор подключён. Чтобы управлять его форматом, включи вывод на него в Windows.",
         "LaunchRestoreFailed" => "Не удалось восстановить исходный режим. {0}",
         "ToggleOpen" => "Ручное переключение",

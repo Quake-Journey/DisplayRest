@@ -1,5 +1,9 @@
 # PC Rest
 
+В **1.7.3** для LG 45GX950A появился источник **Dual Modes · монитор**. В игровом профиле выбери двойной режим до 330 Гц при запуске и основной до 165 Гц после выхода. Для переключения без запуска игры задай ту же пару и хоткей в **Ручном переключении**. Windows сохраняет своё разрешение рабочего стола для каждого режима. Реализованы две команды VCP B1, опубликованные для этой модели. [ColorControl 10.4](https://github.com/Maassoft/ColorControl/releases/tag/v10.4.0.0)
+
+В **Настройки → Диагностика** видны режимы Windows и сохранённые форматы. Выбери дисплей и нажми **Опросить монитор**, чтобы добавить его ответ по DDC/CI. Можно выделить и скопировать строки, скопировать весь отчёт или сохранить его в TXT. Чтобы сравнить два состояния, сохрани первый отчёт, переключи монитор и повтори опрос.
+
 В **1.7.2** игровой профиль задаёт HDR для выбранного монитора отдельно **при запуске** и **после выхода**. По умолчанию в обеих колонках стоит **Как до запуска профиля**. PC Rest запоминает HDR перед переключением, применяет режим монитора или разрешение Windows, затем нужное состояние HDR и запускает игру. После выхода он применяет выбранный режим возврата и его настройку HDR.
 
 В **1.7.1** при аппаратном переключении Dual Modes PC Rest меняет только формат монитора. Windows и видеодрайвер восстанавливают свои параметры рабочего стола отдельно для каждого режима. Например, для режима 165 Гц можно выбрать 3840×2160, а для режима 330 Гц — 1920×1080 или NVIDIA DLDSR. Это работает и в игровых профилях, и при ручном переключении. Чтобы профиль сам задавал разрешение и частоту, выбери **Windows · драйвер**.
@@ -70,6 +74,10 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.7.3**, select **Dual Modes · monitor** for the LG 45GX950A. In a game profile choose Dual Mode (up to 330 Hz) on launch and Native (up to 165 Hz) after exit. For a standalone hotkey, choose the same pair under **Manual switching**. Windows retains control of desktop resolution in each mode. PC Rest implements the two VCP B1 commands documented for this model. [ColorControl 10.4](https://github.com/Maassoft/ColorControl/releases/tag/v10.4.0.0)
+
+Open **Settings → Diagnostics** to see Windows display modes and cached formats. Select a display and click **Query monitor** to include its live DDC/CI reply. Copy selected lines or the whole report, or save a TXT file. To compare two states, save the first report, switch the monitor and query it again.
 
 In **1.7.2**, each game profile has separate HDR settings for its selected monitor **on launch** and **after exit**. Both default to **Match pre-launch HDR**. PC Rest records HDR before switching, applies the monitor mode or Windows resolution, sets HDR if needed, then starts the game. After exit, it applies the return mode and its HDR setting.
 

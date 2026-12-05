@@ -213,7 +213,10 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
             try
             {
                 var display = DualDisplay.Find(key);
-                bool selected = DualDisplay.WithChannel(display, ch =>
+                bool selected;
+                if (display.Gx45Bank != 0 && (submitted || display.Gx45Bank == wanted))
+                    selected = display.Gx45Bank == wanted;
+                else selected = DualDisplay.WithChannel(display, ch =>
                 {
                     int value = ch.Current();
                     if (value != wanted && !submitted)

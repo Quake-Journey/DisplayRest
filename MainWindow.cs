@@ -48,7 +48,9 @@ internal sealed partial class MainWindow : IDisposable
         LaunchGameHdrLabel, LaunchGameHdr, LaunchHomeHdrLabel, LaunchHomeHdr,
         ToggleHeading = 480, ToggleBack, ToggleMonitorLabel, ToggleMonitor, ToggleRefresh, ToggleState, ToggleFirstLabel, ToggleFirst,
         ToggleSecondLabel, ToggleSecond, ToggleKeyLabel, ToggleKey, ToggleCapture, ToggleClear, ToggleSave, ToggleRun,
-        ToggleSourceLabel, ToggleSource, ToggleFirstResolution, ToggleFirstRate, ToggleSecondResolution, ToggleSecondRate
+        ToggleSourceLabel, ToggleSource, ToggleFirstResolution, ToggleFirstRate, ToggleSecondResolution, ToggleSecondRate,
+        DiagnosticsOpen = 510, DiagnosticsHeading, DiagnosticsBack, DiagnosticsHint, DiagnosticsText,
+        DiagnosticsRefresh, DiagnosticsCopy, DiagnosticsSave, DiagnosticsMonitor, DiagnosticsProbe
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -206,6 +208,7 @@ internal sealed partial class MainWindow : IDisposable
         CreateLaunchControls();
         CreateToggleControls();
         CreateSettingsControls();
+        CreateDiagnosticsControls();
         _buildingPage = null;
     }
 
@@ -217,6 +220,12 @@ internal sealed partial class MainWindow : IDisposable
 
     internal bool FilterMessage(Message message)
     {
+        if (message.Id == KeyDown && message.WParam == 'A' && message.Window == _controls[Control.DiagnosticsText] &&
+            GetAsyncKeyState(0x11) < 0)
+        {
+            SendMessage(message.Window, 0x00B1, 0, -1); // EM_SETSEL
+            return true;
+        }
         if (message.Id == KeyDown && message.WParam == 0x0D && message.Window == _controls[Control.IdleRepeat])
         {
             ApplyIdleRepeat();

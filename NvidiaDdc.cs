@@ -60,16 +60,16 @@ internal static unsafe class NvidiaDdc
                     throw new RestUnavailableException("LaunchNoReply");
             }
         }
-        internal int Read()
+        internal int Read(byte feature = 0xb1)
         {
-            Span<byte> request = stackalloc byte[] { 0x51, 0x82, 0x01, 0xb1, 0 };
+            Span<byte> request = stackalloc byte[] { 0x51, 0x82, 0x01, feature, 0 };
             request[^1] = Checksum(request[..^1], 0x6e);
             Io(0xe812eb07, request);
             Thread.Sleep(65);
             Span<byte> reply = stackalloc byte[11];
             Io(0x2fde12c5, reply);
             if (reply[0] != 0x6e || reply[1] != 0x88 || reply[2] != 2 || reply[3] != 0 ||
-                reply[4] != 0xb1 || Checksum(reply, 0x50) != 0) throw new RestUnavailableException("LaunchNoReply");
+                reply[4] != feature || Checksum(reply, 0x50) != 0) throw new RestUnavailableException("LaunchNoReply");
             return reply[8] << 8 | reply[9];
         }
         internal void Write(int value)

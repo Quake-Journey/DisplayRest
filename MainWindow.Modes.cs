@@ -56,15 +56,14 @@ internal sealed partial class MainWindow
         FillCombo(source, choices.Catalogs.Select(c => UiText.Get(c.Source == FormatSource.Windows ? "ModeWindows" : "ModePanel")),
             Array.FindIndex(choices.Catalogs, c => c == catalog));
         EnableWindow(_controls[source], choices.Catalogs.Length > 1);
-        bool gx39 = device?.Gx39 == true;
-        RenderModePicker(first, catalog, choices.First, gx39);
-        RenderModePicker(second, catalog, choices.Second, gx39);
+        RenderModePicker(first, catalog, choices.First, device);
+        RenderModePicker(second, catalog, choices.Second, device);
         Text(status, error ?? (catalog == null ? "" :
             !catalog.Modes.Contains(choices.First) || !catalog.Modes.Contains(choices.Second) ? UiText.Get("ModeReselect") :
-                UiText.Get("LaunchCurrent", catalog.Current.Describe(gx39)) + (detail == null ? "" : " · " + detail)));
+                UiText.Get("LaunchCurrent", catalog.Current.Describe(device)) + (detail == null ? "" : " · " + detail)));
     }
 
-    private void RenderModePicker(ModePicker picker, FormatCatalog? catalog, DisplayFormat selected, bool gx39)
+    private void RenderModePicker(ModePicker picker, FormatCatalog? catalog, DisplayFormat selected, DualDisplay.Device? device)
     {
         bool driver = catalog?.Source == FormatSource.Windows;
         bool visible = _controlPages[picker.Panel] == _page;
@@ -82,7 +81,7 @@ internal sealed partial class MainWindow
         else
         {
             var modes = catalog?.Modes ?? [];
-            FillCombo(picker.Panel, modes.Select(m => m.Describe(gx39)), Array.IndexOf(modes, selected));
+            FillCombo(picker.Panel, modes.Select(m => m.Describe(device)), Array.IndexOf(modes, selected));
         }
     }
 

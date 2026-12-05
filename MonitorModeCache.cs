@@ -49,13 +49,36 @@ internal static class MonitorModeCache
         return device;
     }
 
+    // Older Windows-only profiles can use a different numeric target ID for each EDID bank.
+    private static bool IsSavedGx45(SavedMonitorModes? saved, string key)
+    {
+        if (!DisplayOutput.Keys.Equals(saved?.MonitorKey, key)) return false;
+        var model = saved?.WindowsId?.Split('#').ElementAtOrDefault(1);
+        return model is { Length: 7 } && model.StartsWith("GSM", StringComparison.OrdinalIgnoreCase) &&
+            ushort.TryParse(model.AsSpan(3), System.Globalization.NumberStyles.HexNumber, null, out var product) &&
+            DualDisplay.Device.BankFor45Product(product) != 0;
+    }
+
+    private static DualDisplay.Device? MatchDevice(DualDisplay.Device[] devices, string key)
+    {
+        var exact = devices.FirstOrDefault(d => DisplayOutput.Keys.Equals(key, d.Key));
+        if (exact != null || !key.Contains("/output/", StringComparison.OrdinalIgnoreCase)) return exact;
+        int suffix = key.LastIndexOf('/') + 1;
+        bool canonical = key.AsSpan(suffix).Equals("45gx950a", StringComparison.OrdinalIgnoreCase);
+        if (!canonical && (!uint.TryParse(key.AsSpan(suffix), out _) ||
+            ProfileStore.Read().Settings.MonitorModes?.Values.Any(s => IsSavedGx45(s, key)) != true)) return null;
+        var matches = devices.Where(d => d.Gx45Bank != 0 &&
+            d.Key.StartsWith(key[..suffix], StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
     // Actions must resolve a fresh OS route after a mode change. Restoring its key
     // from settings avoids touching any panel when executing a Windows driver profile.
     internal static DualDisplay.Device? FindConnected(string key)
     {
         var stored = ProfileStore.Read().Settings.MonitorModes;
         var devices = DualDisplay.WindowsDevices().Select(d => Restore(d, stored)).ToArray();
-        var match = devices.FirstOrDefault(d => DisplayOutput.Keys.Equals(key, d.Key));
+        var match = MatchDevice(devices, key);
         if (match != null) return match;
         return BindMissing(devices, stored).FirstOrDefault(d => DisplayOutput.Keys.Equals(key, d.Key));
     }
@@ -143,9 +166,13 @@ internal static class MonitorModeCache
         try
         {
             devices = await Inventory(key, refresh).ConfigureAwait(false);
-            device = key == null ? devices.FirstOrDefault(d => d.Primary) : devices.FirstOrDefault(d => DisplayOutput.Keys.Equals(key, d.Key));
+            device = key == null ? devices.FirstOrDefault(d => d.Primary) : MatchDevice(devices, key);
             if (device == null) throw new RestUnavailableException("LaunchDisconnected");
             if (!device.Active) throw new RestUnavailableException("LaunchInactive");
+            // 1.7.2 saved a complete Windows-only catalog for this model. Its two hardware
+            // modes come from the EDID product ID and need no DDC read or cache migration.
+            if (device.Gx45Bank != 0)
+                return new(devices, device, new(FormatCatalog.Discover(device)));
             return new(devices, device, await Request(device, ProfileStore.Location, refresh).ConfigureAwait(false));
         }
         catch (Exception e) { return new(devices, device, new([], e)); }
@@ -206,6 +233,7 @@ internal static class MonitorModeCache
     internal static FormatCatalog ForAction(DualDisplay.Device device, FormatSource source)
     {
         if (!device.Active) throw new RestUnavailableException("LaunchInactive");
+        if (device.Gx45Bank != 0) return FormatCatalog.Read(device, source);
         string id = Identity(device);
         var stored = Saved(id);
         var saved = stored?.Catalogs.FirstOrDefault(c => c.Source == source);

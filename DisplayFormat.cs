@@ -21,9 +21,10 @@ internal readonly record struct DisplayFormat(int PanelCode, DriverMode? Driver 
 {
     internal FormatSource Source => Driver.HasValue ? FormatSource.Windows : FormatSource.Monitor;
     internal bool Valid => Driver is { } mode ? PanelCode == 0 && mode.Valid : LaunchProfile.ModeValid(PanelCode);
-    internal string Describe(bool gx39) => Driver is { } mode
+    internal string Describe(DualDisplay.Device? device) => Driver is { } mode
         ? $"{mode.Width} × {mode.Height} · {mode.RateLabel}"
-        : LaunchProfile.Describe(PanelCode, gx39);
+        : device?.Gx45Bank > 0 ? UiText.Get(PanelCode == 0x2100 ? "Gx45Fast" : "Gx45Native")
+        : LaunchProfile.Describe(PanelCode, device?.Gx39 == true);
 }
 
 // Keep previously saved numeric monitor commands. Windows settings use explicit resolution and refresh fields.
@@ -55,7 +56,9 @@ internal sealed record FormatCatalog(DisplayFormat Current, DisplayFormat[] Mode
     {
         if (!device.Active) throw new RestUnavailableException("LaunchInactive");
         var catalogs = new List<FormatCatalog>(2);
-        if (device.Gx39)
+        if (device.Gx45Bank != 0)
+            catalogs.Add(Read(device, FormatSource.Monitor));
+        else if (device.Gx39)
         {
             try { catalogs.Add(Read(device, FormatSource.Monitor)); }
             catch (Exception e) when (e is RestUnavailableException or Win32Exception) { }
@@ -76,6 +79,8 @@ internal sealed record FormatCatalog(DisplayFormat Current, DisplayFormat[] Mode
     internal static FormatCatalog Read(DualDisplay.Device device, FormatSource source)
     {
         if (source == FormatSource.Windows) return DisplayTiming.ReadCatalog(device);
+        if (device.Gx45Bank != 0)
+            return new(new(device.Gx45Bank), [new(0x2200), new(0x2100)]);
         var state = DualDisplay.ReadCatalog(device);
         return new(new(state.Current), state.Modes.Select(m => new DisplayFormat(m)).ToArray());
     }

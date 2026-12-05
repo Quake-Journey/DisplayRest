@@ -6,6 +6,7 @@ using System.IO;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Text;
 using static DisplayRest.DisplayOutput;
 
 namespace DisplayRest;
@@ -28,6 +29,15 @@ internal static unsafe class DualDisplay
             }
         }
         internal bool Gx39 => Lg && Product is (>= 30817 and <= 30819) or (>= 30824 and <= 30832);
+        // LG Screen Hub names the 45GX950A family 45GT95UE. Each triplet is DP, HDMI, USB-C.
+        // The EDID changes with the hardware bank, independently of Windows desktop timings.
+        internal int Gx45Bank => Lg ? BankFor45Product(Product) : 0;
+        internal static int BankFor45Product(ushort product) => product switch
+        {
+            >= 40605 and <= 40607 or >= 40616 and <= 40618 => 0x2200,
+            >= 40608 and <= 40610 or >= 40613 and <= 40615 => 0x2100,
+            _ => 0
+        };
         internal bool Active => (Path.Flags & 1) != 0;
     }
     internal sealed record State(int Current, int[] Modes);
@@ -103,8 +113,10 @@ internal static unsafe class DualDisplay
             bool lg = devicePath.Contains("#GSM", StringComparison.OrdinalIgnoreCase);
             bool unique = active && paths.Count(p => (p.Flags & 1) != 0 && p.Source.Adapter.Equals(path.Source.Adapter) && p.Source.Id == path.Source.Id) == 1;
             string key = $"{AdapterKey(t)}/output/{t.Technology}/{target.Connector}/{t.Id}";
-            result.Add(new(key, name.Length == 0 ? UiText.Get("UnnamedDisplay", t.Id) : name,
-                active && gdi.Length > 0 && gdi == primary && (unique || FirstPhysicalPath(gdi, devicePath)), lg, target.EdidProduct, gdi, unique, path, null, devicePath, target.EdidManufacturer) { WindowsSerial = StoredSerial(devicePath) });
+            var device = new Device(key, name.Length == 0 ? UiText.Get("UnnamedDisplay", t.Id) : name,
+                active && gdi.Length > 0 && gdi == primary && (unique || FirstPhysicalPath(gdi, devicePath)), lg, target.EdidProduct, gdi, unique, path, null, devicePath, target.EdidManufacturer) { WindowsSerial = StoredSerial(devicePath) };
+            result.Add(device.Gx45Bank == 0 ? device : device with
+                { Key = key[..(key.LastIndexOf('/') + 1)] + "45gx950a" });
         }
         return result.OrderByDescending(m => m.Primary).ThenBy(m => m.Name).ToArray();
     }
@@ -149,7 +161,7 @@ internal static unsafe class DualDisplay
     {
         if (!device.Active) throw new RestUnavailableException("LaunchInactive");
         // B1 is vendor-defined. Only send selector words on the identified Dual Mode hardware family.
-        if (!device.Gx39) throw new RestUnavailableException("LaunchUnsupported");
+        if (!device.Gx39 && device.Gx45Bank == 0) throw new RestUnavailableException("LaunchUnsupported");
         using var mutex = LaunchProfile.MutexFor("ddc", device.Key);
         if (!LaunchProfile.Acquire(mutex, 5000)) throw new RestUnavailableException("LaunchDdcBusy");
         try { using var channel = new Channel(device); return action(channel); }
@@ -159,9 +171,11 @@ internal static unsafe class DualDisplay
     internal sealed class Channel : IDisposable
     {
         private readonly NvidiaDdc.Port? _port;
+        private readonly int _gx45Bank;
         private nint _handle;
         internal Channel(Device d)
         {
+            _gx45Bank = d.Gx45Bank;
             _port = d.Port;
             if (_port == null && MonitorModeCache.PortMask(d.Key) is uint mask)
                 _port = NvidiaDdc.OpenOutput(d, mask) ?? throw new RestUnavailableException("LaunchDisconnected");
@@ -177,11 +191,15 @@ internal static unsafe class DualDisplay
         }
         internal void Write(int word)
         {
+            // The two publicly documented B1 commands for 45GX950A (ColorControl 10.4).
+            if (_gx45Bank != 0 && word is not (0x2100 or 0x2200))
+                throw new RestUnavailableException("LaunchUnsupported");
             if (_port != null) _port.Write(word);
             else if (!SetVCPFeature(_handle, 0xB1, (uint)word)) throw new RestUnavailableException("LaunchNoReply");
         }
         internal int Current()
         {
+            if (_gx45Bank != 0) return _gx45Bank;
             Write(0x20FF);
             Thread.Sleep(150);
             int current = Read();
@@ -232,12 +250,69 @@ internal static unsafe class DualDisplay
         }, 0);
         return selected;
     }
+
+    internal static void ReadDdcInformation(Device device, StringBuilder report)
+    {
+        if (!device.Active || !device.UniqueSource)
+            throw new RestUnavailableException(device.Active ? "ModeCloned" : "LaunchInactive");
+        var port = device.Key.Contains("VEN_10DE", StringComparison.OrdinalIgnoreCase) ? NvidiaDdc.SourcePort(device) : null;
+        if (port != null)
+            device = device with { Key = $"{AdapterKey(device.Path.Target)}/nv/{port.Mask:X8}", Port = port };
+        using var mutex = LaunchProfile.MutexFor("ddc", device.Key);
+        if (!LaunchProfile.Acquire(mutex, 5000)) throw new RestUnavailableException("LaunchDdcBusy");
+        try { ReadMonitorReply(device, report); }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    private static void ReadMonitorReply(Device device, StringBuilder report)
+    {
+        var port = device.Port;
+        nint handle = PhysicalHandle(device.Source);
+        if (handle == 0)
+        {
+            report.AppendLine("  Windows DDC/CI handle unavailable.");
+            if (port != null)
+            {
+                try { report.AppendLine($"  MCCS version (VCP DF via NVAPI): 0x{port.Read(0xDF):X4}"); }
+                catch (RestUnavailableException) { report.AppendLine("  VCP DF via NVAPI: no valid reply."); }
+            }
+        }
+        else
+        {
+            try
+            {
+                if (GetVCPFeatureAndVCPFeatureReply(handle, 0xDF, 0, out uint version, out _))
+                    report.AppendLine($"  MCCS version (VCP DF): 0x{version:X4}");
+                else report.AppendLine($"  VCP DF: no reply (Win32 {Marshal.GetLastWin32Error()}).");
+                if (GetCapabilitiesStringLength(handle, out uint length) && length is > 0 and <= 65536)
+                {
+                    var buffer = new byte[length];
+                    fixed (byte* bytes = buffer)
+                    {
+                        if (CapabilitiesRequestAndCapabilitiesReply(handle, bytes, length))
+                            report.AppendLine("  MCCS capabilities: " + Encoding.ASCII.GetString(buffer).TrimEnd('\0'));
+                        else report.AppendLine($"  MCCS capabilities: no reply (Win32 {Marshal.GetLastWin32Error()}).");
+                    }
+                }
+                else report.AppendLine("  MCCS capabilities length unavailable.");
+            }
+            finally { DestroyPhysicalMonitor(handle); }
+        }
+        if (!device.Gx39) return;
+        using var channel = new Channel(device);
+        var state = channel.Catalog();
+        report.AppendLine($"  Dual Modes current (B1): 0x{state.Current:X4}  {LaunchProfile.Describe(state.Current, true)}");
+        foreach (int code in state.Modes)
+            report.AppendLine($"    0x{code:X4}  {LaunchProfile.Describe(code, true)}");
+    }
     [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string? device, uint index, ref NativeDevice data, uint flags);
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint dc, nint clip, EnumProc callback, nint context);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("dxva2.dll")] private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(nint monitor, out uint count);
     [DllImport("dxva2.dll")] private static extern bool GetPhysicalMonitorsFromHMONITOR(nint monitor, uint count, out Physical physical);
     [DllImport("dxva2.dll")] private static extern bool DestroyPhysicalMonitor(nint monitor);
-    [DllImport("dxva2.dll")] private static extern bool GetVCPFeatureAndVCPFeatureReply(nint monitor, byte feature, nint type, out uint current, out uint max);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetVCPFeatureAndVCPFeatureReply(nint monitor, byte feature, nint type, out uint current, out uint max);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetCapabilitiesStringLength(nint monitor, out uint length);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool CapabilitiesRequestAndCapabilitiesReply(nint monitor, byte* buffer, uint length);
     [DllImport("dxva2.dll")] private static extern bool SetVCPFeature(nint monitor, byte feature, uint value);
 }

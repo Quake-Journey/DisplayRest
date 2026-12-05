@@ -8,7 +8,7 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle }
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle, Diagnostics }
     private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver", "TabMaps", "TabLaunch"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
@@ -21,7 +21,7 @@ internal sealed partial class MainWindow
     private BluetoothGamepads.Controller[] _controllers = [];
 
     private static Control TabControl(Page page) => Control.TabDisplays + (int)(page switch
-        { Page.Output => Page.Displays, Page.Cpu or Page.Cores => Page.Pc, Page.Toggle => Page.Launch, _ => page });
+        { Page.Output => Page.Displays, Page.Cpu or Page.Cores => Page.Pc, Page.Toggle => Page.Launch, Page.Diagnostics => Page.Settings, _ => page });
 
     private void CreateNavigation()
     {
@@ -85,7 +85,8 @@ internal sealed partial class MainWindow
     private void CreateSettingsControls()
     {
         _buildingPage = Page.Settings;
-        Label(Control.SettingsHeading, 22, 101, 608, 39, Ink, _heading);
+        Label(Control.SettingsHeading, 22, 101, 380, 39, Ink, _heading);
+        Button(Control.DiagnosticsOpen, 432, 102, 198);
         CheckBox(Control.CloseToTray, 40, 165, 545, Panel);
         CheckBox(Control.StartInTray, 40, 203, 545, Panel);
         CheckBox(Control.Startup, 40, 241, 545, Panel);
@@ -138,6 +139,7 @@ internal sealed partial class MainWindow
         RefreshPage();
         if (page == Page.Launch) ReadLaunchDevices();
         if (page == Page.Toggle) ReadToggleDevices();
+        if (page == Page.Diagnostics && _diagnosticsText == null) RefreshDiagnostics();
     }
 
     private void PaintPage(nint dc)
@@ -167,6 +169,7 @@ internal sealed partial class MainWindow
             case Page.Toggle: Card(146, 250); Card(260, 515); ShortcutField(407); break;
             case Page.Saver: Card(146, 327); Card(337, 500); ShortcutField(440); break;
             case Page.Settings: Card(146, 469); Card(478, 574); break;
+            case Page.Diagnostics: Card(146, 644); break;
         }
     }
 
@@ -201,6 +204,7 @@ internal sealed partial class MainWindow
             Array.IndexOf(UpdateHours, _settings.UpdateIntervalHours));
         ShowUpdateStatus(_updateStatus);
         RenderStorage();
+        RenderDiagnosticsLanguage();
         RenderMouseMode();
         SetLabels((Control.IdleTitle, "IdlePause"), (Control.IdleRepeatLabel, "IdleRepeat"),
             (Control.IdleApply, "Apply"), (Control.IdleKeyLabel, "IdleKeyLabel"));
@@ -369,6 +373,8 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (id is >= Control.DiagnosticsOpen and <= Control.DiagnosticsProbe && notification == 0)
+            return DiagnosticsCommand(id);
         if (id == Control.IdleRepeat && notification == 0x0300)
         {
             EnableWindow(_controls[Control.IdleApply], IdleRepeatEdited);

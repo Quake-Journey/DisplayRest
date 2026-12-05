@@ -24,11 +24,11 @@ internal sealed partial class MainWindow
     private bool CoresEdited => _coreDraftReady && (!_coreApps.SequenceEqual(_coreRule.State.Apps, CoreRule.Paths) ||
         _excluded != (_coreRule.State.Layout == _layout?.Signature ? _coreRule.State.Excluded : 0));
 
-    private string? PickExecutable()
+    private string? PickFile(bool saveReport = false)
     {
         string? path;
         _pickingApp = true;
-        try { path = ExecutablePicker.Select(Handle); }
+        try { path = ExecutablePicker.Select(Handle, saveReport); }
         finally
         {
             _pickingApp = false;
@@ -169,7 +169,7 @@ internal sealed partial class MainWindow
                 case Control.CoresOpen: ShowPage(Page.Cores); return true;
                 case Control.CoresBack: ShowPage(Page.Pc); return true;
                 case Control.CoresAdd:
-                    if (PickExecutable() is { } path)
+                    if (PickFile() is { } path)
                     {
                         if (CoreRule.Paths.Equals(path, Environment.ProcessPath)) throw new RestUnavailableException("CoreNeedApp");
                         if (!_coreApps.Contains(path, CoreRule.Paths)) _coreApps.Add(path);
