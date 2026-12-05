@@ -10,7 +10,8 @@ using System.Threading;
 namespace DisplayRest;
 
 internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, string MonitorName, DisplayFormat Home, DisplayFormat Game,
-    string Executable, Shortcut? Shortcut, bool? GameHdr = null, bool? HomeHdr = null)
+    string Executable, Shortcut? Shortcut, bool? GameHdr = null, bool? HomeHdr = null,
+    string? GameArguments = null, bool? ViaSteam = null)
 {
     internal const string ExecuteOption = "-execute";
     private const string ProfileCommand = "game-profile";
@@ -144,7 +145,7 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
                 {
                     EnsureMode(Monitor, Game, ref changed);
                     HdrDisplays.ApplyProfile(Monitor, GameHdr ?? initialHdr, ref changed);
-                    process = new ProfileProcess(Executable);
+                    process = new ProfileProcess(Executable, GameArguments, ViaSteam);
                 }
                 catch (Exception failure)
                 {

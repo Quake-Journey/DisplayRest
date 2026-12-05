@@ -4,6 +4,15 @@ internal static partial class UiText
 {
     private static string? EN(string key) => key switch
     {
+        "GameArguments" => "Game launch arguments",
+        "GameArgumentsTip" => "Enter arguments as they would appear after the executable name. Quote paths containing spaces. When launching through Steam, PC Rest passes these arguments to the client for this game.",
+        "GameArgumentsInvalid" => "Check the length and contents of the game's command line.",
+        "ViaSteam" => "Launch through Steam",
+        "ViaSteamTip" => "On by default for installed Steam games. Steam selects the launch option and passes the profile arguments to the game. Clear to run the selected EXE directly. Unavailable for games outside Steam.",
+        "SteamAlreadyRunning" => "This game is already running in Steam. Close it before launching the profile with new arguments.",
+        "SteamWaitTitle" => "Waiting for Steam to start the game",
+        "SteamWaitBody" => "The display mode stays active. If Steam asks you to choose a launch option, select it in the client. This window closes when the game starts. To abandon the launch, cancel it in Steam, then click Cancel here to restore the display.",
+        "SteamWaitCancelled" => "Stopped waiting for the game to start.",
         "Gx45Native" => "Native · up to 165 Hz",
         "Gx45Fast" => "Dual Mode · up to 330 Hz",
         "Diagnostics" => "Diagnostics",

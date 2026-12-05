@@ -50,7 +50,8 @@ internal sealed partial class MainWindow : IDisposable
         ToggleSecondLabel, ToggleSecond, ToggleKeyLabel, ToggleKey, ToggleCapture, ToggleClear, ToggleSave, ToggleRun,
         ToggleSourceLabel, ToggleSource, ToggleFirstResolution, ToggleFirstRate, ToggleSecondResolution, ToggleSecondRate,
         DiagnosticsOpen = 510, DiagnosticsHeading, DiagnosticsBack, DiagnosticsHint, DiagnosticsText,
-        DiagnosticsRefresh, DiagnosticsCopy, DiagnosticsSave, DiagnosticsMonitor, DiagnosticsProbe
+        DiagnosticsRefresh, DiagnosticsCopy, DiagnosticsSave, DiagnosticsMonitor, DiagnosticsProbe,
+        LaunchGameArgumentsLabel = 530, LaunchGameArguments, LaunchViaSteam
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);

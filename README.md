@@ -1,5 +1,7 @@
 # PC Rest
 
+В **1.7.4** у каждого профиля на вкладке **Игры** есть поле **Аргументы запуска игры**. Введи параметры так, как указал бы их после имени EXE. Они применяются при запуске кнопкой, хоткеем, ярлыком или из командной строки. Для игр из библиотеки Steam PC Rest автоматически включает **Запуск через Steam** и передаёт клиенту аргументы игры. Для прямого запуска EXE сними галочку и сохрани профиль. У обычных игр галочка снята и недоступна. Если EXE передаёт запуск Steam, PC Rest удерживает режим экрана до выхода из игры. При долгом запуске ожидание можно отменить и вернуть экран.
+
 В **1.7.3** для LG 45GX950A появился источник **Dual Modes · монитор**. В игровом профиле выбери двойной режим до 330 Гц при запуске и основной до 165 Гц после выхода. Для переключения без запуска игры задай ту же пару и хоткей в **Ручном переключении**. Windows сохраняет своё разрешение рабочего стола для каждого режима. Реализованы две команды VCP B1, опубликованные для этой модели. [ColorControl 10.4](https://github.com/Maassoft/ColorControl/releases/tag/v10.4.0.0)
 
 В **Настройки → Диагностика** видны режимы Windows и сохранённые форматы. Выбери дисплей и нажми **Опросить монитор**, чтобы добавить его ответ по DDC/CI. Можно выделить и скопировать строки, скопировать весь отчёт или сохранить его в TXT. Чтобы сравнить два состояния, сохрани первый отчёт, переключи монитор и повтори опрос.
@@ -74,6 +76,8 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+In **1.7.4**, each **Games** profile has a **Game launch arguments** field. Enter the arguments as they would appear after the executable name. They apply when starting the profile from the UI, a hotkey, a desktop shortcut or the PC Rest command line. PC Rest automatically selects **Launch through Steam** for installed Steam games and passes the arguments to the client. To run the selected EXE directly, clear the checkbox and save the profile. For other games the checkbox is unchecked and disabled. If the executable hands off to Steam, PC Rest holds the display mode until the game exits. A slow launch shows a cancellable wait dialog.
 
 In **1.7.3**, select **Dual Modes · monitor** for the LG 45GX950A. In a game profile choose Dual Mode (up to 330 Hz) on launch and Native (up to 165 Hz) after exit. For a standalone hotkey, choose the same pair under **Manual switching**. Windows retains control of desktop resolution in each mode. PC Rest implements the two VCP B1 commands documented for this model. [ColorControl 10.4](https://github.com/Maassoft/ColorControl/releases/tag/v10.4.0.0)
 

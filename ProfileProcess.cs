@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -10,14 +11,25 @@ namespace DisplayRest;
 internal sealed unsafe class ProfileProcess : IDisposable
 {
     private nint _job, _process;
-    internal ProfileProcess(string file)
+    private readonly SteamGame? _steam;
+    private readonly long _started = Stopwatch.GetTimestamp();
+    internal ProfileProcess(string file, string? arguments = null, bool? viaSteam = null)
     {
+        _steam = SteamGame.Find(file);
+        if (arguments?.Contains('\0') == true) throw new ArgumentException(UiText.Get("GameArgumentsInvalid"));
+        if (_steam != null && viaSteam is not false)
+        {
+            _steam.Launch(arguments);
+            return;
+        }
         _job = CreateJobObjectW(0, null);
         if (_job == 0) throw new Win32Exception();
         try
         {
             var start = new Startup { Size = (uint)sizeof(Startup) };
-            fixed (char* command = ("\"" + file + "\"\0").ToCharArray())
+            string line = "\"" + file + "\"" + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments);
+            if (line.Length >= 32767) throw new ArgumentException(UiText.Get("GameArgumentsInvalid"));
+            fixed (char* command = (line + '\0').ToCharArray())
             {
                 if (!CreateProcessW(file, command, 0, 0, false, 4, 0, Path.GetDirectoryName(file), ref start, out var process))
                     throw new Win32Exception();
@@ -39,7 +51,19 @@ internal sealed unsafe class ProfileProcess : IDisposable
 
     internal void Wait()
     {
-        if (WaitForSingleObject(_process, uint.MaxValue) != 0) throw new Win32Exception();
+        if (_process == 0) { _steam!.WaitForExit(); return; }
+        bool watchSteam = _steam is { AlreadyRunning: false };
+        bool observedRunning = false;
+        uint result;
+        while ((result = WaitForSingleObject(_process, watchSteam ? 300u : uint.MaxValue)) == 258)
+            observedRunning |= _steam!.Running;
+        if (result != 0) throw new Win32Exception();
+        if (watchSteam)
+        {
+            bool earlyFailure = Stopwatch.GetElapsedTime(_started) < TimeSpan.FromSeconds(15) &&
+                GetExitCodeProcess(_process, out uint code) && code == 1;
+            if (_steam!.FollowDirectLaunch(observedRunning, earlyFailure)) return;
+        }
         while (true)
         {
             if (!QueryInformationJobObject(_job, 1, out var info, (uint)sizeof(Accounting), 0)) throw new Win32Exception();
@@ -73,6 +97,7 @@ internal sealed unsafe class ProfileProcess : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(nint job, nint process);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint ResumeThread(nint thread);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(nint handle, uint timeout);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(nint process, out uint code);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool QueryInformationJobObject(nint job, int type, out Accounting info, uint size, nint written);
     [DllImport("kernel32.dll")] private static extern bool TerminateProcess(nint process, uint code);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint handle);

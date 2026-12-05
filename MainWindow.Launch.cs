@@ -11,6 +11,8 @@ internal sealed partial class MainWindow
     private string? _launchMonitor, _launchMonitorName;
     private int _launchGeneration;
     private Shortcut? _launchShortcut;
+    private string? _launchSteamPath;
+    private bool _launchSteamAvailable;
     private static readonly bool?[] ProfileHdrChoices = [null, false, true];
     private bool? _launchGameHdr, _launchHomeHdr;
     private readonly record struct LaunchModes(string? Monitor, DisplayFormat Home, DisplayFormat Game);
@@ -23,7 +25,9 @@ internal sealed partial class MainWindow
             var profile = _settings.FindLaunch(_launchId);
             return CurrentLaunchModes != _loadedLaunchModes || _launchShortcut != profile?.Shortcut ||
                 _launchGameHdr != profile?.GameHdr || _launchHomeHdr != profile?.HomeHdr ||
-                Read(Control.LaunchName) != (profile?.Name ?? "") || Read(Control.LaunchPath) != (profile?.Executable ?? "");
+                Read(Control.LaunchName) != (profile?.Name ?? "") || Read(Control.LaunchPath) != (profile?.Executable ?? "") ||
+                Read(Control.LaunchGameArguments) != (profile?.GameArguments ?? "") ||
+                (_launchSteamAvailable && IsChecked(Control.LaunchViaSteam) != (profile?.ViaSteam ?? true));
         }
     }
     private DualDisplay.Device[] _launchDevices = [];
@@ -41,11 +45,15 @@ internal sealed partial class MainWindow
         AddCombo(Control.LaunchPick, 40, 273, 335);
         Button(Control.LaunchNew, 386, 267, 105);
         Button(Control.LaunchDelete, 502, 267, 108);
-        Label(Control.LaunchNameLabel, 40, 305, 570, 19, Ink, _normal, Panel);
-        EditAt(Control.LaunchName, 40, 326, 570, 26, 90);
-        Label(Control.LaunchPathLabel, 40, 357, 570, 19, Ink, _normal, Panel);
-        EditAt(Control.LaunchPath, 40, 378, 445, 27, 32767);
-        Button(Control.LaunchBrowse, 495, 374, 115);
+        Label(Control.LaunchNameLabel, 40, 305, 176, 19, Ink, _normal, Panel);
+        EditAt(Control.LaunchName, 40, 326, 176, 26, 90);
+        Label(Control.LaunchPathLabel, 228, 305, 260, 19, Ink, _normal, Panel);
+        EditAt(Control.LaunchPath, 228, 326, 260, 26, 32767);
+        Button(Control.LaunchBrowse, 498, 322, 112);
+        Label(Control.LaunchGameArgumentsLabel, 40, 356, 350, 20, Ink, _normal, Panel);
+        CheckBox(Control.LaunchViaSteam, 407, 354, 203, Panel);
+        EnableWindow(_controls[Control.LaunchViaSteam], false);
+        EditAt(Control.LaunchGameArguments, 40, 378, 570, 26, 32766);
         Label(Control.LaunchGameLabel, 40, 412, 276, 20, Ink, _normal, Panel);
         Label(Control.LaunchHomeLabel, 332, 412, 278, 20, Ink, _normal, Panel);
         AddModePicker(LaunchGamePicker, 40, 434);
@@ -80,6 +88,8 @@ internal sealed partial class MainWindow
             (Control.LaunchRun, "LaunchTip"), (Control.LaunchArgs, "LaunchArgsTip"), (Control.LaunchCopy, "LaunchCopyTip"),
             (Control.LaunchSource, "ModeSourceTip"));
         SetModePickerTips(LaunchGamePicker, LaunchHomePicker);
+        SetLabels((Control.LaunchGameArgumentsLabel, "GameArguments"), (Control.LaunchViaSteam, "ViaSteam"));
+        SetTips((Control.LaunchGameArguments, "GameArgumentsTip"), (Control.LaunchViaSteam, "ViaSteamTip"));
         Text(Control.LaunchGameHdrLabel, "HDR");
         Text(Control.LaunchHomeHdrLabel, "HDR");
         SetTips((Control.LaunchGameHdr, "LaunchGameHdrTip"), (Control.LaunchHomeHdr, "LaunchHomeHdrTip"));
@@ -105,6 +115,17 @@ internal sealed partial class MainWindow
     }
 
     private string LaunchFile() => Environment.ExpandEnvironmentVariables(Read(Control.LaunchPath).Trim().Trim('"'));
+
+    private void UpdateLaunchSteam(LaunchProfile? saved)
+    {
+        string file = LaunchFile();
+        if (string.Equals(file, _launchSteamPath, StringComparison.OrdinalIgnoreCase)) return;
+        _launchSteamPath = file;
+        _launchSteamAvailable = SteamGame.Locate(file) != null;
+        bool sameGame = string.Equals(file, saved?.Executable, StringComparison.OrdinalIgnoreCase);
+        Check(Control.LaunchViaSteam, _launchSteamAvailable && (!sameGame || saved?.ViaSteam != false));
+        EnableWindow(_controls[Control.LaunchViaSteam], _launchSteamAvailable);
+    }
 
     private void RenderLaunchCommand()
     {
@@ -168,6 +189,9 @@ internal sealed partial class MainWindow
         SendMessage(_controls[Control.LaunchHomeHdr], ComboSelect, Array.IndexOf(ProfileHdrChoices, _launchHomeHdr));
         Text(Control.LaunchName, profile?.Name ?? "");
         Text(Control.LaunchPath, profile?.Executable ?? "");
+        Text(Control.LaunchGameArguments, profile?.GameArguments ?? "");
+        _launchSteamPath = null;
+        UpdateLaunchSteam(profile);
         _loadedLaunchModes = CurrentLaunchModes;
         _updating = updating;
         RenderLaunchList();
@@ -198,8 +222,11 @@ internal sealed partial class MainWindow
         string name = LaunchName();
         if (!UniqueLaunchName(name)) return null;
         if (_launchShortcut != null && !LaunchKeyAvailable(_launchShortcut)) return null;
+        string arguments = Read(Control.LaunchGameArguments);
+        bool? viaSteam = _launchSteamAvailable ? IsChecked(Control.LaunchViaSteam) : null;
         var profile = new LaunchProfile(_launchId == Guid.Empty ? Guid.NewGuid() : _launchId, name, device.Key,
-            device.Name, _launchFormats.First, _launchFormats.Second, file, _launchShortcut, _launchGameHdr, _launchHomeHdr);
+            device.Name, _launchFormats.First, _launchFormats.Second, file, _launchShortcut, _launchGameHdr, _launchHomeHdr,
+            arguments.Length == 0 ? null : arguments, viaSteam);
         if (_settings.FindLaunch(profile.Id) != profile)
         {
             var all = _settings.Launches;
@@ -236,8 +263,14 @@ internal sealed partial class MainWindow
 
     private bool LaunchCommand(Control id, uint notification)
     {
+        if (id == Control.LaunchGameArguments && notification == 0x300 || id == Control.LaunchViaSteam && notification == 0)
+        {
+            EnableLaunchLink();
+            return true;
+        }
         if (notification == 0x300 && id is Control.LaunchName or Control.LaunchPath)
         {
+            if (id == Control.LaunchPath) UpdateLaunchSteam(_settings.FindLaunch(_launchId));
             RenderLaunchCommand();
             EnableLaunchLink();
             return true;

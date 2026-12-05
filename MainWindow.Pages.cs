@@ -385,7 +385,8 @@ internal sealed partial class MainWindow
         if (id == Control.ToggleOpen && notification == 0) { ShowPage(Page.Toggle); return true; }
         if (id is >= Control.ToggleBack and <= Control.ToggleSecondRate) return ToggleCommand(id, notification);
         if (id is >= Control.LaunchPick and <= Control.LaunchLink or >= Control.LaunchSource and <= Control.LaunchGameRate ||
-            id is Control.LaunchRefresh or Control.LaunchMonitor or Control.LaunchCopy or Control.LaunchGameHdr or Control.LaunchHomeHdr)
+            id is Control.LaunchRefresh or Control.LaunchMonitor or Control.LaunchCopy or Control.LaunchGameHdr or Control.LaunchHomeHdr
+                or Control.LaunchGameArguments or Control.LaunchViaSteam)
             return LaunchCommand(id, notification);
         if (id is >= Control.MapPick and <= Control.MapSave)
             return MapCommand(id, notification);
