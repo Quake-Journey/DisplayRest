@@ -18,7 +18,7 @@ internal sealed record CpuProfile(bool MHz = false, uint Value = 75, uint Minute
 
 internal sealed record CpuValue(Guid Setting, uint Ac, uint Dc);
 internal sealed record CpuSession(Guid Scheme, CpuProfile Profile, DateTimeOffset? Until,
-    CpuValue[] Original, bool Pending);
+    CpuValue[] Original, bool Pending, bool Temporary = false, CpuProfile? Manual = null);
 
 internal sealed class CpuLimit
 {
@@ -34,6 +34,16 @@ internal sealed class CpuLimit
 
     internal CpuSession? Current { get; private set; }
     private bool _loaded;
+    private CpuProfile? _watched, _preset;
+    internal CpuProfile? Manual => Current is { Temporary: true } s ? s.Manual : Current?.Profile;
+    internal bool InPreset => _preset != null;
+    internal bool Watching => _watched != null;
+    internal bool Combined => InPreset && Watching || Manual != null && (InPreset || Watching);
+
+    // Percent and MHz are independent ceilings. Only compare values in the same unit.
+    internal IEnumerable<CpuProfile> EffectiveLimits =>
+        new[] { Manual, _watched, _preset }.OfType<CpuProfile>()
+            .GroupBy(p => p.MHz).OrderBy(g => g.Key).Select(g => g.MinBy(p => p.Value)!);
 
     internal void Load()
     {
@@ -48,21 +58,73 @@ internal sealed class CpuLimit
         if (state != null && (state is not { Profile.Valid: true, Original.Length: > 0 and <= 6 } || state.Scheme == Guid.Empty ||
                 state.Original.Any(v => v == null || (!PercentSettings.Contains(v.Setting) && !FrequencySettings.Contains(v.Setting))) ||
                 state.Original.DistinctBy(v => v.Setting).Count() != state.Original.Length ||
-                (state.Profile.Minutes == 0) != (state.Until == null)))
+                state.Manual is { Valid: false } ||
+                ((state.Temporary ? state.Manual?.Minutes ?? 0 : state.Profile.Minutes) == 0) != (state.Until == null)))
                 throw new InvalidDataException();
     }
 
     internal void Apply(CpuProfile profile)
     {
         if (!profile.Valid) throw new RestUnavailableException("CpuInvalid");
+        DateTimeOffset? until = profile.Minutes == 0 ? null : DateTimeOffset.UtcNow.AddMinutes(profile.Minutes);
+        Update(profile, until, _watched, _preset);
+    }
+
+    internal void Restore() => Update(null, null, _watched, _preset);
+
+    internal void RestoreManual(CpuProfile? profile, DateTimeOffset? until)
+    {
+        if (until <= DateTimeOffset.UtcNow) Restore();
+        else Update(profile, until, _watched, _preset);
+    }
+
+    internal void SetWatched(CpuProfile? profile) => SetTemporary(profile, _preset);
+    internal void SetPreset(CpuProfile? profile) => SetTemporary(_watched, profile);
+
+    private void SetTemporary(CpuProfile? watched, CpuProfile? preset)
+    {
         Load();
-        if (Current?.Pending == true) Restore();
+        if (watched == _watched && preset == _preset && Current?.Pending != true &&
+            (Current?.Temporary == true) == (watched != null || preset != null) &&
+            (Current is not { Temporary: true, Manual: null } || Current.Scheme == PowerPlan.ActiveId())) return;
+        Update(Manual, Current?.Until, watched, preset);
+        _watched = watched;
+        _preset = preset;
+    }
+
+    // Recompute overlapping limits from the same AC/DC baseline. A manual timer keeps
+    // its original expiry even when a watched app and a preset are both running.
+    private void Update(CpuProfile? manual, DateTimeOffset? until, CpuProfile? watched, CpuProfile? preset)
+    {
+        Load();
+        if (Current?.Pending == true) RestoreBaseline();
         var previous = Current;
+        if ((preset ?? watched ?? manual) is not { } profile)
+        {
+            RestoreBaseline();
+            return;
+        }
         var scheme = PowerPlan.ActiveId();
         if (previous != null && previous.Scheme != scheme)
-            throw new RestUnavailableException("CpuPlanChanged");
-
-        var desiredKeys = profile.MHz ? FrequencySettings : PercentSettings;
+        {
+            if (manual == null)
+            {
+                // A running app can outlive a power-plan switch. Restore the old AC/DC
+                // values before taking a separate snapshot of the newly active plan.
+                RestoreBaseline();
+                previous = null;
+            }
+            else
+            {
+                // A manual limit belongs to the plan it was applied to. Allow removing
+                // overlays, but never silently add new ones to an inactive plan.
+                if (manual != Manual || watched != null && watched != _watched || preset != null && preset != _preset)
+                    throw new RestUnavailableException("CpuPlanChanged");
+                scheme = previous.Scheme;
+            }
+        }
+        var limits = new[] { manual, watched, preset }.OfType<CpuProfile>().ToArray();
+        var desiredKeys = limits.SelectMany(p => p.MHz ? FrequencySettings : PercentSettings).Distinct().ToArray();
         var originals = previous?.Original.ToDictionary(v => v.Setting) ?? new Dictionary<Guid, CpuValue>();
         var targets = new List<CpuValue>();
         var before = new List<CpuValue>();
@@ -78,17 +140,20 @@ internal sealed class CpuLimit
             before.Add(live);
             originals.TryAdd(key, live);
             var original = originals[key];
-            targets.Add(desiredKeys.Contains(key)
-                ? original with { Ac = Ceiling(original.Ac, profile), Dc = Ceiling(original.Dc, profile) }
-                : original);
+            var target = original;
+            foreach (var limit in limits)
+                if (limit.MHz == FrequencySettings.Contains(key))
+                    target = target with { Ac = Ceiling(target.Ac, limit), Dc = Ceiling(target.Dc, limit) };
+            targets.Add(target);
         }
 
-        DateTimeOffset? until = profile.Minutes == 0 ? null : DateTimeOffset.UtcNow.AddMinutes(profile.Minutes);
-        var pending = new CpuSession(scheme, profile, until, originals.Values.ToArray(), true);
+        bool temporary = watched != null || preset != null;
+        var pending = new CpuSession(scheme, profile, until, originals.Values.ToArray(), true, temporary, temporary ? manual : null);
+        bool requireActive = previous == null || manual != Manual;
         Persist(pending); // A crash from here on must still leave a recoverable baseline.
         try
         {
-            WriteValues(scheme, targets, requireActive: true);
+            WriteValues(scheme, targets, requireActive);
             Persist(pending with { Original = pending.Original.Where(v => desiredKeys.Contains(v.Setting)).ToArray(), Pending = false });
         }
         catch
@@ -99,9 +164,8 @@ internal sealed class CpuLimit
         }
     }
 
-    internal void Restore()
+    private void RestoreBaseline()
     {
-        Load();
         if (Current is not { } state) return;
         if (!state.Pending) Persist(state with { Pending = true });
         if (PowerPlan.ActiveId() == state.Scheme || PowerPlan.Exists(state.Scheme))

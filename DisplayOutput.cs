@@ -8,7 +8,11 @@ namespace DisplayRest;
 
 internal static unsafe class DisplayOutput
 {
-    internal sealed record Monitor(string Key, string Name, bool Active, PathInfo[] Routes);
+    internal sealed record Monitor(string Key, string Name, bool Active, PathInfo[] Routes)
+    {
+        internal string Selector => "display=" + Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Key.ToUpperInvariant())).AsSpan(0, 8));
+    }
     internal static readonly StringComparer Keys = StringComparer.OrdinalIgnoreCase;
     private const uint Active = 1;
 
@@ -35,7 +39,7 @@ internal static unsafe class DisplayOutput
         return result.OrderBy(m => m.Name, Keys).ThenBy(m => m.Key, Keys).ToArray();
     }
 
-    internal static void Select(string? key)
+    internal static bool Select(string? key)
     {
         var monitors = Read();
         int index;
@@ -48,13 +52,15 @@ internal static unsafe class DisplayOutput
         }
         else
         {
-            index = Array.FindIndex(monitors, m => Keys.Equals(m.Key, key));
+            index = key.StartsWith("display=", StringComparison.Ordinal)
+                ? Array.FindIndex(monitors, m => Keys.Equals(m.Selector, key))
+                : Array.FindIndex(monitors, m => Keys.Equals(m.Key, key));
             if (index < 0)
                 throw new RestUnavailableException("OutputDisconnected");
         }
         var monitor = monitors[index];
         if (monitor.Active && monitors.Count(m => m.Active) == 1)
-            return;
+            return false;
 
         const uint apply = 0x80, storedTopology = 0x10, supplied = 0x20, allowChanges = 0x400, save = 0x200;
         int status = 0;
@@ -66,13 +72,13 @@ internal static unsafe class DisplayOutput
             // Prefer a previously saved resolution/refresh rate for this single-monitor topology.
             status = SetDisplayConfig(1, &path, 0, 0, apply | storedTopology);
             if (status == 0)
-                return;
+                return true;
             path.Target.RefreshNumerator = path.Target.RefreshDenominator = path.Target.Scanline = 0;
             path.Target.Rotation = 1; // identity
             path.Target.Scaling = 128; // preferred
             status = SetDisplayConfig(1, &path, 0, 0, apply | supplied | allowChanges | save);
             if (status == 0)
-                return;
+                return true;
         }
         throw new Win32Exception(status);
     }
@@ -88,7 +94,27 @@ internal static unsafe class DisplayOutput
 
     private static string PortKey(TargetInfo target) => $"{AdapterKey(target)}:{target.Id}";
 
-    private static PathInfo[] ReadPaths(uint flags)
+    internal sealed class Snapshot
+    {
+        private readonly PathInfo[] _paths;
+        private readonly ModeInfo[] _modes;
+
+        internal Snapshot() => _paths = ReadPaths(2, out _modes);
+
+        internal void Restore()
+        {
+            const uint apply = 0x80, supplied = 0x20, save = 0x200;
+            int status;
+            fixed (PathInfo* paths = _paths)
+            fixed (ModeInfo* modes = _modes)
+                status = SetDisplayConfig((uint)_paths.Length, paths, (uint)_modes.Length, (nint)modes, apply | supplied | save);
+            if (status != 0) throw new Win32Exception(status);
+        }
+    }
+
+    private static PathInfo[] ReadPaths(uint flags) => ReadPaths(flags, out _);
+
+    private static PathInfo[] ReadPaths(uint flags, out ModeInfo[] snapshot)
     {
         const int insufficientBuffer = 122;
         for (int attempt = 0; attempt < 4; attempt++)
@@ -106,6 +132,8 @@ internal static unsafe class DisplayOutput
             if (status != 0)
                 throw new Win32Exception(status);
             Array.Resize(ref pathInfo, (int)paths);
+            Array.Resize(ref modeInfo, (int)modes);
+            snapshot = modeInfo;
             return pathInfo;
         }
         throw new Win32Exception(insufficientBuffer);

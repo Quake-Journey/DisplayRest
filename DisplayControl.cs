@@ -115,6 +115,22 @@ internal sealed partial class DisplayControl : IDisposable
 
     internal void ToggleGamepadMouse() => Post(ChangeMouseMode);
 
+    internal Task<bool> SetGamepadMouse(bool enabled)
+    {
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(() =>
+        {
+            bool before = GamepadMouseEnabled;
+            try
+            {
+                if (before != enabled) ChangeMouseMode();
+                result.SetResult(before);
+            }
+            catch (Exception e) { GamepadMouseEnabled = before; result.SetException(e); }
+        });
+        return result.Task;
+    }
+
     private void ChangeMouseMode()
     {
         GamepadMouseEnabled = !GamepadMouseEnabled;

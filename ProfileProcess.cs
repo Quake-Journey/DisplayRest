@@ -13,13 +13,13 @@ internal sealed unsafe class ProfileProcess : IDisposable
     private nint _job, _process;
     private readonly SteamGame? _steam;
     private readonly long _started = Stopwatch.GetTimestamp();
-    internal ProfileProcess(string file, string? arguments = null, bool? viaSteam = null)
+    internal ProfileProcess(string file, string? arguments = null, bool? viaSteam = null, CancellationToken cancellation = default)
     {
         _steam = SteamGame.Find(file);
         if (arguments?.Contains('\0') == true) throw new ArgumentException(UiText.Get("GameArgumentsInvalid"));
         if (_steam != null && viaSteam is not false)
         {
-            _steam.Launch(arguments);
+            _steam.Launch(arguments, cancellation);
             return;
         }
         _job = CreateJobObjectW(0, null);
@@ -49,25 +49,29 @@ internal sealed unsafe class ProfileProcess : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal void Wait()
+    internal void Wait(CancellationToken cancellation = default)
     {
-        if (_process == 0) { _steam!.WaitForExit(); return; }
+        if (_process == 0) { _steam!.WaitForExit(cancellation); return; }
         bool watchSteam = _steam is { AlreadyRunning: false };
         bool observedRunning = false;
         uint result;
-        while ((result = WaitForSingleObject(_process, watchSteam ? 300u : uint.MaxValue)) == 258)
-            observedRunning |= _steam!.Running;
+        while ((result = WaitForSingleObject(_process, watchSteam || cancellation.CanBeCanceled ? 300u : uint.MaxValue)) == 258)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (watchSteam) observedRunning |= _steam!.Running;
+        }
         if (result != 0) throw new Win32Exception();
         if (watchSteam)
         {
             bool earlyFailure = Stopwatch.GetElapsedTime(_started) < TimeSpan.FromSeconds(15) &&
                 GetExitCodeProcess(_process, out uint code) && code == 1;
-            if (_steam!.FollowDirectLaunch(observedRunning, earlyFailure)) return;
+            if (_steam!.FollowDirectLaunch(observedRunning, earlyFailure, cancellation)) return;
         }
         while (true)
         {
             if (!QueryInformationJobObject(_job, 1, out var info, (uint)sizeof(Accounting), 0)) throw new Win32Exception();
             if (info.Active == 0) return;
+            cancellation.ThrowIfCancellationRequested();
             Thread.Sleep(400);
         }
     }

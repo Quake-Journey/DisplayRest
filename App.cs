@@ -12,7 +12,7 @@ using static DisplayRest.WindowsNative;
 
 namespace DisplayRest;
 
-internal sealed class App
+internal sealed partial class App
 {
     internal const string Name = "PC Rest";
     private const string Instance = @"Local\DisplayRest-23E24AF4-B771-4A7E-A2C6-3B7753BD5680";
@@ -23,6 +23,7 @@ internal sealed class App
     private const int ToggleCommand = 2;
     private const int IdlePauseCommand = 4;
     private const int ExitCommand = 3;
+    private const int StopPresetCommand = 5;
     private const int FirstPresetCommand = 20;
 
     private readonly ConcurrentQueue<Action> _messages = new();
@@ -48,14 +49,23 @@ internal sealed class App
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 0 && (args[0].Equals(LaunchProfile.ExecuteOption, StringComparison.OrdinalIgnoreCase) ||
-            args is ["--launch-profile" or "--toggle-monitor", _]))
+        UiText.Use(LanguagePreference.System);
+        PresetCommand? command = null;
+        if (args.Length != 0 && args[0].Equals(LaunchProfile.ExecuteOption, StringComparison.OrdinalIgnoreCase))
+        {
+            if (args.Length > 1 && args[1].Equals("game-profile", StringComparison.OrdinalIgnoreCase))
+                return LaunchProfile.Run(args);
+            command = PresetCommand.Parse(args);
+            if (command == null) return LaunchProfile.ReportCommandError(UiText.Get("PresetUsage"), 2);
+        }
+        if (args is ["--launch-profile" or "--toggle-monitor", _])
             return LaunchProfile.Run(args);
+        if (args is ["--fetch-help", "ru" or "en" or "all"]) return UpdateWorker.FetchHelp(args[1]);
         if (args is ["--check-update"])
             return UpdateWorker.Check();
         if (args.Length != 0 && args[0] == "--update-worker")
             return UpdateWorker.Run(Instance, args);
-        if (args.Contains("--exit", StringComparer.OrdinalIgnoreCase))
+        if (command == null && args.Contains("--exit", StringComparer.OrdinalIgnoreCase))
         {
             if (EventWaitHandle.TryOpenExisting(Instance + "-exit", out var signal))
             {
@@ -64,8 +74,8 @@ internal sealed class App
             }
             return 0;
         }
-        bool resume = args.Contains("--resume-tray", StringComparer.OrdinalIgnoreCase);
-        if (!resume && EventWaitHandle.TryOpenExisting(AutomaticUpdate.InstallName(Instance), out var installing))
+        bool resume = command != null || args.Contains("--resume-tray", StringComparer.OrdinalIgnoreCase);
+        if ((!resume || command != null) && EventWaitHandle.TryOpenExisting(AutomaticUpdate.InstallName(Instance), out var installing))
         {
             using (installing)
             {
@@ -79,15 +89,16 @@ internal sealed class App
         bool loginStartup = args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         if (!primary)
         {
+            if (command != null) return command.Send();
             if (!loginStartup && !resume)
                 open.Set();
             return 0;
         }
         using var exit = new EventWaitHandle(false, EventResetMode.AutoReset, Instance + "-exit");
-        return new App().Run(open, exit, resume);
+        return new App().Run(open, exit, resume, command);
     }
 
-    private int Run(EventWaitHandle open, EventWaitHandle exit, bool resume)
+    private int Run(EventWaitHandle open, EventWaitHandle exit, bool resume, PresetCommand? command)
     {
         try { _settings = UserSettings.Load(); }
         catch (Exception error) when (ProfileStore.IsError(error))
@@ -96,6 +107,7 @@ internal sealed class App
         }
 
         UiText.Use(_settings.Language);
+        if (command != null && command.Resolve(_settings) == null) return command.Error(2);
         _taskbarIdSet = SetCurrentProcessExplicitAppUserModelID(AppId) == 0;
         try
         {
@@ -127,11 +139,16 @@ internal sealed class App
             {
                 ConfigureUpdateTimer();
                 PollCpu();
+                PollApplications();
                 PollCoreRule();
+                if (command != null) QueueCommand(command);
                 if (!resume && !_settings.StartInTray)
                     OpenWindow();
-                if (resume)
+                if (resume && command == null)
+                {
                     SetTimer(_host.Handle, 3, 10000);
+                    UserGuide.AfterUpdate();
+                }
                 NativeWindow.Pump(() => _blackScreen is null ? _window?.Handle ?? 0 : 0,
                     message => _blackScreen is null && _window?.FilterMessage(message) == true);
             }
@@ -139,6 +156,7 @@ internal sealed class App
             {
                 exitWait.Unregister(null);
                 openWait.Unregister(null);
+                ClearAutomaticLimits();
                 if (_cpu.Current is { Until: not null })
                     ChangeCpu(null);
                 _updates?.Dispose();
@@ -165,6 +183,16 @@ internal sealed class App
     {
         switch (message)
         {
+            case PresetCommand.CopyData:
+                return PresetCommand.Receive(lParam) is { } cmd ? QueueCommand(cmd) : 0;
+            case TimerMessage when wParam == 8:
+                KillTimer(window, 8);
+                if (_window == null && _presetCancellation == null)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                return 0;
+            case TimerMessage when wParam == 7:
+                PollApplications();
+                return 0;
             case 0x007E: // WM_DISPLAYCHANGE
             case 0x0219 when wParam == 7: // DBT_DEVNODES_CHANGED
                 MonitorModeCache.TopologyChanged();
@@ -262,12 +290,17 @@ internal sealed class App
         }
         if (command.Target == CommandTarget.CpuLimit)
         {
-            ChangeCpu(_cpu.Current == null ? _settings.Cpu ?? new CpuProfile() : null);
+            ChangeCpu(_cpu.Manual == null ? _settings.Cpu ?? new CpuProfile() : null);
             return;
         }
         if (command.Target == CommandTarget.GamepadMouse)
         {
             _control.ToggleGamepadMouse();
+            return;
+        }
+        if (command.Target == CommandTarget.Preset && _settings.FindPreset(command.Preset)?.Steps is { } steps)
+        {
+            StartPreset(steps, confirm);
             return;
         }
         if (command.Target == CommandTarget.BlackScreen ||
@@ -318,20 +351,7 @@ internal sealed class App
             {
                 try
                 {
-                    switch (action)
-                    {
-                        case RestAction.SingleOutput:
-                        case RestAction.CycleOutput:
-                            DisplayOutput.Select(request.Screen);
-                            _control.WakeSelectedDisplay();
-                            break;
-                        case RestAction.Gamepads: BluetoothGamepads.Disconnect(settings.GamepadTarget); break;
-                        case RestAction.Hdr: HdrDisplays.Set(settings.HdrTarget, request.HdrMode); break;
-                        case RestAction.BlackScreen: await ShowBlackScreenForPreset().ConfigureAwait(false); break;
-                        case RestAction.Lock: PcPower.Lock(); break;
-                        case RestAction.Displays: await _control.TurnOffForPreset().ConfigureAwait(false); break;
-                        case RestAction.Sleep: PcPower.Sleep(); break;
-                    }
+                    await RunAction(action, request, settings).ConfigureAwait(false);
                 }
                 catch (RestUnavailableException error) { failures.Add((action, error.Key, null)); }
                 catch (Win32Exception error) { failures.Add((action, "ActionNativeError", error.NativeErrorCode)); }
@@ -349,6 +369,24 @@ internal sealed class App
                 ShowActionFailure(string.Join(Environment.NewLine, messages));
             });
         });
+    }
+
+    private async Task RunAction(RestAction action, RestRequest request, UserSettings settings)
+    {
+        switch (action)
+        {
+            case RestAction.SingleOutput:
+            case RestAction.CycleOutput:
+                DisplayOutput.Select(request.Screen);
+                _control.WakeSelectedDisplay();
+                break;
+            case RestAction.Gamepads: BluetoothGamepads.Disconnect(settings.GamepadTarget); break;
+            case RestAction.Hdr: HdrDisplays.Set(settings.HdrTarget, request.HdrMode); break;
+            case RestAction.BlackScreen: await ShowBlackScreenForPreset().ConfigureAwait(false); break;
+            case RestAction.Lock: PcPower.Lock(); break;
+            case RestAction.Displays: await _control.TurnOffForPreset().ConfigureAwait(false); break;
+            case RestAction.Sleep: PcPower.Sleep(); break;
+        }
     }
 
     internal static string ActionText(RestAction action) => action switch
@@ -397,6 +435,9 @@ internal sealed class App
             AppendMenu(menu, 0, OpenCommand, UiText.Get("MenuOpen"));
             AppendMenu(menu, 0, ToggleCommand, UiText.Get(_displaysOff ? "MenuDisplayOn" : "MenuDisplayOff"));
             AppendMenu(menu, _control.IdleSleepPaused ? 8u : 0u, IdlePauseCommand, UiText.Get("IdlePause"));
+            var running = _presetCancellation;
+            if (running is { IsCancellationRequested: false })
+                AppendMenu(menu, 0, StopPresetCommand, UiText.Get("MenuStopPreset"));
             var presets = _settings.PresetList;
             if (presets.Length != 0)
                 AppendMenu(menu, 0x800, 0, null);
@@ -413,6 +454,12 @@ internal sealed class App
                 case OpenCommand: OpenWindow(); break;
                 case ToggleCommand: _control.Toggle(); break;
                 case IdlePauseCommand: _control.ToggleIdlePause(); break;
+                case StopPresetCommand:
+                    if (running != null && running == _presetCancellation &&
+                        MessageBox(_host.Handle, UiText.Get("StopPresetConfirm"), Name, 0x124) == 6 &&
+                        running == _presetCancellation)
+                        running.Cancel();
+                    break;
                 case ExitCommand: Exit(); break;
                 default:
                     uint index = command - FirstPresetCommand;
@@ -499,6 +546,7 @@ internal sealed class App
         {
             if (profile == null) _cpu.Restore();
             else _cpu.Apply(profile);
+            _manualCpuRevision++;
             _lastCpuError = null;
             return true;
         }
@@ -533,7 +581,7 @@ internal sealed class App
         SetTimer(_host.Handle, 2, 250);
     }
 
-    private bool CanInstallUpdate(bool manual) => !_exitRequested && !_runningActions && !_displaysOff &&
+    private bool CanInstallUpdate(bool manual) => !_exitRequested && _presetCancellation == null && !_runningActions && !_displaysOff &&
         _blackScreen is null && (manual ? _window?.HasPendingEdits != true :
             _settings.AutoUpdate && _window is null && !_control.IdleSleepPaused);
 
@@ -554,7 +602,13 @@ internal sealed class App
     {
         bool languageChanged = settings.Language != _settings.Language;
         bool updatesChanged = settings.AutoUpdate != _settings.AutoUpdate || settings.UpdateIntervalHours != _settings.UpdateIntervalHours;
+        bool applicationsChanged = settings.CpuApplications != _settings.CpuApplications;
         _settings = settings;
+        if (applicationsChanged)
+        {
+            _watchError = null;
+            PollApplications();
+        }
         _settingsError = false;
         _control.Update(settings);
         if (updatesChanged)
@@ -603,12 +657,20 @@ internal sealed class App
         var window = _window;
         _window = null;
         window?.Dispose();
+        if (window != null && !_exitRequested)
+            SetTimer(_host.Handle, 8, 3500);
         if (!_exitRequested && _updates?.WaitingToInstall == true)
             SetTimer(_host.Handle, 2, 250);
     }
 
     private void Exit()
     {
+        if (_presetCancellation != null)
+        {
+            _exitAfterPreset = true;
+            _presetCancellation.Cancel();
+            return;
+        }
         _exitRequested = true;
         if (_window?.CloseCorePickerForExit() == true) return;
         PostQuitMessage(0);

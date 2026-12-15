@@ -51,7 +51,15 @@ internal sealed partial class MainWindow : IDisposable
         ToggleSourceLabel, ToggleSource, ToggleFirstResolution, ToggleFirstRate, ToggleSecondResolution, ToggleSecondRate,
         DiagnosticsOpen = 510, DiagnosticsHeading, DiagnosticsBack, DiagnosticsHint, DiagnosticsText,
         DiagnosticsRefresh, DiagnosticsCopy, DiagnosticsSave, DiagnosticsMonitor, DiagnosticsProbe,
-        LaunchGameArgumentsLabel = 530, LaunchGameArguments, LaunchViaSteam
+        LaunchGameArgumentsLabel = 530, LaunchGameArguments, LaunchViaSteam,
+        PresetEdit = 540, PresetPreview, PresetArgs, PresetCopy, PresetLink,
+        StepHeading, StepBack, StepList, StepUp, StepDown, StepRemove, StepType, StepOptions, StepPath,
+        StepBrowse, StepArguments, StepArgLabel, StepValue, StepUnits, StepAdd, StepReplace, StepHint, StepInfo,
+        AppsOpen = 580, AppsHeading, AppsBack, AppsEnabled, AppsFiles, AppsAdd, AppsRemove,
+        AppsLimit, AppsValue, AppsUnits, AppsSave, AppsHint,
+        CommandsOpen = 600, HelpOpen, CmdHeading, CmdBack, CmdKind, CmdChoice, CmdAdd, CmdDelay,
+        CmdHint, CmdList, CmdUp, CmdDown, CmdRemove, CmdClear, CmdFullTitle, CmdFull, CmdCopy,
+        CmdArgs, CmdArgsCopy, CmdName, CmdTitle, CmdLink, CmdExplain
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -89,7 +97,7 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _toggleDirty || LaunchEdited || _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited;
+    internal bool HasPendingEdits => _toggleDirty || LaunchEdited || _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited || ApplicationsEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
         Action<UserSettings> change, Action<UserSettings, bool> switchProfile, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
@@ -170,6 +178,8 @@ internal sealed partial class MainWindow : IDisposable
 
     private void CreateControls()
     {
+        Button(Control.CommandsOpen, 187, 9, 99);
+        Button(Control.HelpOpen, 292, 9, 85);
         Label(Control.LanguageLabel, 386, 20, 74, 22, Muted, _small);
         Add(Control.Language, "COMBOBOX", 464, 13, 166, 240, TabStop | 3 | 0x00200000, Ink, Background);
         SetWindowTheme(_controls[Control.Language], "DarkMode_Explorer", null);
@@ -205,6 +215,8 @@ internal sealed partial class MainWindow : IDisposable
         CreateCoreControls();
         CreateGamepadControls();
         CreatePresetControls();
+        CreateStepControls();
+        CreateApplicationControls();
         CreateMapControls();
         CreateLaunchControls();
         CreateToggleControls();
@@ -458,8 +470,8 @@ internal sealed partial class MainWindow : IDisposable
             RenderShortcut();
             RenderActionShortcuts();
         }
-        _change(settings);
         SetStatus("SettingsSaved");
+        _change(settings); // Applying the saved rule can report a more specific error.
         return true;
     }
 
@@ -494,6 +506,7 @@ internal sealed partial class MainWindow : IDisposable
         RenderShortcut();
         RenderPlan();
         DisplayChanged(_displaysOff);
+        RenderCommandLanguage();
         RenderPages();
         _updating = false;
     }
@@ -754,7 +767,7 @@ internal sealed partial class MainWindow : IDisposable
         DrawText(dc, App.Name, -1, ref heading, 0x24);
         SelectObject(dc, _small);
         SetTextColor(dc, Muted);
-        var version = Bounds(140, 17, 270, 40);
+        var version = Bounds(134, 17, 186, 40);
         DrawText(dc, _version, -1, ref version, 0x24);
         DrawIconEx(dc, Px(23), Px(13), NativeWindow.Icon, Px(28), Px(28), 0, 0, 3);
         RestoreDC(dc, saved);
@@ -767,7 +780,7 @@ internal sealed partial class MainWindow : IDisposable
         int saved = SaveDC(item.Dc);
         var id = (Control)item.Id;
         bool primary = id == TabControl(_page) ||
-            ((id is Control.Apply or Control.PresetSave or Control.MapSave or Control.LaunchSave or Control.ToggleSave) && (item.State & 4) == 0);
+            ((id is Control.Apply or Control.AppsSave or Control.StepAdd or Control.PresetSave or Control.MapSave or Control.LaunchSave or Control.ToggleSave) && (item.State & 4) == 0);
         bool pressed = (item.State & 1) != 0, focused = (item.State & 0x10) != 0;
         var area = item.Area;
         FillRect(item.Dc, in area, _controlPages.ContainsKey(id) ? _panel : _background);

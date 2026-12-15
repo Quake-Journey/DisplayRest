@@ -17,9 +17,9 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
     private const string ProfileCommand = "game-profile";
     internal bool MatchesName(string name) => string.Equals(Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    internal static string CommandArguments(string name)
+    internal static string CommandArguments(string name, string command = ProfileCommand)
     {
-        var result = new StringBuilder(ExecuteOption).Append(' ').Append(ProfileCommand).Append(" \"");
+        var result = new StringBuilder(ExecuteOption).Append(' ').Append(command).Append(" \"");
         int slashes = 0;
         // Windows preserves ordinary backslashes, but consumes escapes before a quote (including the closing quote).
         foreach (char ch in name)
@@ -109,7 +109,7 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
         }
     }
 
-    private static int ReportCommandError(string message, int exitCode)
+    internal static int ReportCommandError(string message, int exitCode)
     {
         using var stderr = Console.OpenStandardError();
         if (stderr == Stream.Null)
@@ -123,7 +123,7 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
     }
     internal static string Error(Exception e) => e is RestUnavailableException r ? UiText.Get(r.Key) : e.Message;
 
-    internal void Run()
+    internal void Run(bool returnToInitial = false, CancellationToken cancellation = default)
     {
         if (!File.Exists(Executable)) throw new FileNotFoundException(UiText.Get("LaunchFileMissing", Executable));
         using var owner = MutexFor("profile", Monitor);
@@ -134,18 +134,21 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
             if (!Acquire(transition, 0)) throw new RestUnavailableException("LaunchTransitionBusy");
             ProfileProcess process;
             bool initialHdr;
+            DisplayFormat initialMode;
             try
             {
                 var device = DualDisplay.Find(Monitor);
                 var initial = MonitorModeCache.ForAction(device, Game.Source);
-                if (!initial.Modes.Contains(Home) || !initial.Modes.Contains(Game)) throw new RestUnavailableException("LaunchUnavailable");
+                initialMode = initial.Current;
+                if ((!returnToInitial && !initial.Modes.Contains(Home)) || !initial.Modes.Contains(Game)) throw new RestUnavailableException("LaunchUnavailable");
                 initialHdr = HdrDisplays.ProfileEnabled(device);
                 bool changed = false;
                 try
                 {
                     EnsureMode(Monitor, Game, ref changed);
                     HdrDisplays.ApplyProfile(Monitor, GameHdr ?? initialHdr, ref changed);
-                    process = new ProfileProcess(Executable, GameArguments, ViaSteam);
+                    cancellation.ThrowIfCancellationRequested();
+                    process = new ProfileProcess(Executable, GameArguments, ViaSteam, cancellation);
                 }
                 catch (Exception failure)
                 {
@@ -154,12 +157,12 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
                 }
             }
             finally { transition.ReleaseMutex(); }
-            try { using (process) process.Wait(); }
+            try { using (process) process.Wait(cancellation); }
             finally
             {
                 // Manual switching remains available while the application is open.
                 if (!Acquire(transition, 60000)) throw new RestUnavailableException("LaunchTransitionBusy");
-                try { RestoreMode(Monitor, Home, HomeHdr ?? initialHdr); }
+                try { RestoreMode(Monitor, returnToInitial ? initialMode : Home, returnToInitial ? initialHdr : HomeHdr ?? initialHdr, cancellation); }
                 finally { transition.ReleaseMutex(); }
             }
         }
@@ -175,7 +178,7 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
         }
     }
 
-    private static void RestoreMode(string key, DisplayFormat mode, bool? hdr)
+    private static void RestoreMode(string key, DisplayFormat mode, bool? hdr, CancellationToken cancellation = default)
     {
         bool restoring = false;
         while (true)
@@ -190,7 +193,7 @@ internal sealed record LaunchProfile(Guid Id, string Name, string Monitor, strin
             {
                 // Windows blocks driver changes while the screen saver or lock screen owns input.
                 // Wait for the user's desktop without dismissing or altering either one.
-                do { Thread.Sleep(1000); } while (!WindowsNative.IsInputDesktop());
+                do { if (cancellation.WaitHandle.WaitOne(1000)) throw; } while (!WindowsNative.IsInputDesktop());
             }
         }
     }

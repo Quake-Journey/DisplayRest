@@ -1,5 +1,27 @@
 # PC Rest
 
+[Руководство со скриншотами (DOCX)](Docs/PCRest-1.8.0.ru.docx) · [English user guide (DOCX)](Docs/PCRest-1.8.0.en.docx)
+
+## Пресеты и автоматизация в 1.8.0
+
+Вверху окна открой **Команды**. Выбери готовый пресет, игровой профиль или добавляй действия по одному. Их можно переставить, задать паузу в миллисекундах (`delay=2000`) и выбрать конкретный экран (его код `display=…` будет подставлен автоматически). Скопируй всю команду для окна «Выполнить», только аргументы для лаунчера или создай ярлык. Кнопка **Справка** открывает отдельный DOCX на языке программы. Горячие клавиши для этих кнопок не резервируются.
+
+В **Пресеты → Создать** задай имя и выбери **Изменить шаги**. Выбери действие, укажи параметры и нажми **Добавить в конец**. Чтобы изменить шаг, выдели его в списке и нажми **Заменить выбранный шаг** после правки. Порядок меняют кнопки **Выше** и **Ниже**. Вернись **К пресету** и нажми **Сохранить пресет**. Станут доступны создание ярлыка на рабочем столе и копирование аргументов. После переименования обнови ярлык.
+
+- **Игра на ТВ**. Выбери «Только выбранный экран» и телевизор, добавь паузу в 2000 мс, включи мышь на геймпаде и добавь запуск EXE с аргументами. PC Rest дождётся закрытия приложения и дочерних процессов, затем вернёт исходный рабочий стол и режим мыши.
+- **Смена разрешения и частоты**. Задай режим и игру на вкладке **Игры**, затем добавь шаг **Запустить игровой профиль**. Внутри пресета после игры возвращаются фактический режим и HDR перед этим шагом. При отдельном запуске профиля по-прежнему действуют его настройки возврата.
+- **Ограничение CPU**. Перед шагом запуска добавь временный лимит в процентах или МГц. Для игр, которые запускаются отдельно, открой **Компьютер → Ограничение CPU → По приложениям**, добавь EXE и нажми **Применить**. Пока PC Rest работает, он проверяет полные пути запущенных программ раз в две секунды. Лимит действует на весь компьютер до закрытия последнего совпавшего процесса. Ручной лимит и его таймер сохраняются.
+
+Перед каждым запуском PC Rest запоминает изменения экранов, HDR, мыши и лимитов CPU, после выхода отменяет их в обратном порядке и переходит к следующим шагам. При ошибке выполнение прерывается. Шаги без последующего запуска остаются в силе. Сон, блокировку и отключение устройств автоматически отменить нельзя.
+
+```bat
+PCRest.exe -execute preset "Игра на ТВ"
+PCRest.exe -execute action next-display mouse-on
+PCRest.exe -execute action cpu-off
+```
+
+Команда `preset` ищет сохранённый пресет по имени без учёта регистра. Команда `action` принимает одно или несколько действий по порядку. Доступны `next-display`, `mouse-on`, `mouse-off`, `cpu-on` (сохранённый предел до ручного снятия), `cpu-off`, `hdr-on`, `hdr-off`, `hdr-toggle`, `black-screen`, `displays-off`, `disconnect-gamepads`, `lock`, `sleep`. Для конкретного экрана и параметров запуска используй именованный пресет. Команда передаётся работающей копии PC Rest или запускает PC Rest в трее. Одновременно выполняется один пошаговый пресет. Чтобы прервать его и вернуть временные настройки, выбери **Остановить пресет** в меню трея. Уже запущенная игра останется открытой.
+
 В **1.7.4** у каждого профиля на вкладке **Игры** есть поле **Аргументы запуска игры**. Введи параметры так, как указал бы их после имени EXE. Они применяются при запуске кнопкой, хоткеем, ярлыком или из командной строки. Для игр из библиотеки Steam PC Rest автоматически включает **Запуск через Steam** и передаёт клиенту аргументы игры. Для прямого запуска EXE сними галочку и сохрани профиль. У обычных игр галочка снята и недоступна. Если EXE передаёт запуск Steam, PC Rest удерживает режим экрана до выхода из игры. При долгом запуске ожидание можно отменить и вернуть экран.
 
 В **1.7.3** для LG 45GX950A появился источник **Dual Modes · монитор**. В игровом профиле выбери двойной режим до 330 Гц при запуске и основной до 165 Гц после выхода. Для переключения без запуска игры задай ту же пару и хоткей в **Ручном переключении**. Windows сохраняет своё разрешение рабочего стола для каждого режима. Реализованы две команды VCP B1, опубликованные для этой модели. [ColorControl 10.4](https://github.com/Maassoft/ColorControl/releases/tag/v10.4.0.0)
@@ -54,7 +76,7 @@ PC Rest управляет дисплеями, системным сном и Bl
 - **Заставка.** Здесь можно включить заставку Windows и задать время бездействия в минутах или в формате ч:мм:сс. Для OLED кнопка «Включить сейчас» заливает все дисплеи чёрным и скрывает указатель. Вернуться можно повторным нажатием назначенного сочетания, клавишей Esc или щелчком мыши. Действие «Чёрный экран» доступно и в пресетах.
 - **Компьютер.** Ручная кнопка переводит ПК в системный сон после подтверждения. Горячая клавиша действует сразу. В версии 1.51 в разделе **Ограничение CPU** можно ввести предел в процентах производительности или в МГц. Режим **До ручной отмены** сохраняет лимит в текущей схеме питания после выхода из программы и перезагрузки. Кнопка **Вернуть как было** восстанавливает прежние значения для сети и батареи, даже после нескольких изменений лимита. Для временного режима укажи длительность в минутах. Таймер работает в трее, а полный выход из PC Rest завершает его досрочно. Назначенное сочетание клавиатуры или геймпада включает последние применённые параметры и при повторном нажатии возвращает исходные.
 - **Геймпады.** Кнопка и горячая клавиша разрывают соединение с выбранным распознанным контроллером Bluetooth Classic или со всеми такими контроллерами. Сопряжение сохраняется. Поддержка зависит от режима соединения контроллера и драйвера Bluetooth. [Документация Bluetooth в Windows](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothfindfirstdevice).
-- **Пресеты.** До 10 наборов с названием, описанием, действиями и необязательной горячей клавишей. Можно выбрать отключение дисплеев и геймпадов, изменение HDR, блокировку сеанса и системный сон. При выполнении сон идёт последним, а HDR и геймпады используют устройства, выбранные на своих вкладках. Сохранённые пресеты доступны в меню трея.
+- **Пресеты.** До 10 наборов с названием, описанием, последовательностью шагов и необязательной горячей клавишей. HDR и геймпады используют устройства, выбранные на своих вкладках. Сохранённые пресеты доступны в меню трея.
 - **Настройки.** Закрытие окна в трей включено по умолчанию. Запуск в трее, автозапуск и автообновление из GitHub Releases включаются отдельно. Язык можно сменить между русским и английским или оставить системный. Команда «Закрыть PC Rest» доступна в меню трея и на панели задач. Кнопка в настройках запрашивает подтверждение выхода.
 
 PC Rest проверяет конфликты со своими действиями, пресетами и глобальными регистрациями Windows. Для `F12` и сочетаний только из модификаторов Windows не предоставляет проверку регистрации. Отдельные приложения могут обрабатывать клавиши напрямую. [Документация RegisterHotKey](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-registerhotkey).
@@ -64,6 +86,8 @@ PC Rest проверяет конфликты со своими действия
 На любом действии или пресете нажми «Назначить», удержи нужные кнопки одного геймпада и отпусти их. Например, `D-pad ↓ + Start` (`Options` на DualShock и DualSense) можно назначить на «Отключить геймпады». В строке хранится одно назначение. Геймпад работает и в трее. PC Rest проверяет совпадения между своими назначениями, а игры могут одновременно получать те же кнопки. [Raw Input](https://learn.microsoft.com/en-us/windows/win32/inputdev/raw-input), [XInput](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput).
 
 ## Сборка / Build
+
+Для выпуска 1.8.0 приложи к тегу `v1.8.0` три отдельных файла с исходными именами — `PCRest.exe`, `PCRest-1.8.0.ru.docx`, `PCRest-1.8.0.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
 
 Понадобятся Windows x64, .NET SDK 10 и инструменты Visual Studio 2022 с компонентом «Разработка классических приложений на C++». Готовый Native AOT EXE запускается без установки.
 
@@ -76,6 +100,28 @@ dotnet publish -c Release -o release
 Номер версии берётся из `DisplayRest.csproj`.
 
 ## English
+
+### Presets and automation in 1.8.0
+
+Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens the separate [English DOCX guide](Docs/PCRest-1.8.0.en.docx) when English is selected. Neither button reserves a hotkey.
+
+After an update a separate process downloads missing DOCX guides for that release and verifies file sizes and SHA-256 digests. Help can retry a missing language. For offline use, keep the guide beside PCRest.exe.
+
+Choose **Presets → New**, enter a name and select **Edit steps**. Configure each action and choose **Append step**. Select a step to replace, remove or move it. Choose **Back to preset → Save preset** to enable the desktop shortcut and copy buttons. Recreate the shortcut if you rename the preset.
+
+- **Play on TV**. Select the TV as the only display, add a 2000 ms delay, enable the gamepad mouse and launch an EXE with optional arguments. PC Rest waits for the application and its children to exit, then restores your original desktop and mouse mode.
+- **Resolution and refresh rate**. Configure a profile under **Games** and add **Launch game profile**. Inside a preset, the profile restores the actual display mode and HDR it found before launch. A standalone profile still uses its configured return settings.
+- **CPU limit**. Add a percentage or MHz limit before a launch. To cover games started outside PC Rest, open **Computer → CPU limit → By application**, add their EXE files and choose **Apply**. PC Rest checks running applications by full path every two seconds. The system-wide limit lasts until the last matching process exits. Existing manual limits and their timers are preserved.
+
+Each launch ends a group of steps. On exit, PC Rest reverses that group's display, HDR, gamepad mouse and CPU changes before continuing. Errors stop the sequence. Changes without a subsequent launch remain in effect. Sleep, locking and disconnecting devices cannot be automatically undone.
+
+```bat
+PCRest.exe -execute preset "Play on TV"
+PCRest.exe -execute action next-display mouse-on
+PCRest.exe -execute action cpu-off
+```
+
+Use `preset` with a saved name (case insensitive) or `action` with one or more ordered commands. Available commands are `next-display`, `mouse-on`, `mouse-off`, `cpu-on` (saved limit until removed), `cpu-off`, `hdr-on`, `hdr-off`, `hdr-toggle`, `black-screen`, `displays-off`, `disconnect-gamepads`, `lock` and `sleep`. Use a named preset to select a specific display or configure an application launch. Commands go to the running instance or start PC Rest in the tray. One sequence runs at a time. Choose **Stop preset** in the tray menu to cancel the sequence and restore temporary settings. A running game stays open.
 
 In **1.7.4**, each **Games** profile has a **Game launch arguments** field. Enter the arguments as they would appear after the executable name. They apply when starting the profile from the UI, a hotkey, a desktop shortcut or the PC Rest command line. PC Rest automatically selects **Launch through Steam** for installed Steam games and passes the arguments to the client. To run the selected EXE directly, clear the checkbox and save the profile. For other games the checkbox is unchecked and disabled. If the executable hands off to Steam, PC Rest holds the display mode until the game exits. A slow launch shows a cancellable wait dialog.
 

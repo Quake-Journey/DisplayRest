@@ -6,6 +6,7 @@ namespace DisplayRest;
 internal static partial class UiText
 {
     private static bool _russian;
+    internal static string Locale => _russian ? "ru" : "en";
 
     internal static void Use(LanguagePreference preference)
     {

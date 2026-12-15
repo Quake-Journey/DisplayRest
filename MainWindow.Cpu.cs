@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using static DisplayRest.WindowsNative;
 
 namespace DisplayRest;
@@ -18,12 +19,13 @@ internal sealed partial class MainWindow
         AddCombo(Control.CpuDurationMode, 40, 291, 298);
         EditAt(Control.CpuTime, 353, 289, 102, 32, 10);
         Label(Control.CpuTimeHint, 465, 294, 145, 22, Muted, _normal, Panel);
-        Button(Control.CpuApply, 40, 358, 208);
-        Button(Control.CpuRestore, 259, 358, 265);
+        Button(Control.CpuApply, 40, 358, 156);
+        Button(Control.CpuRestore, 206, 358, 200);
+        Button(Control.AppsOpen, 416, 358, 194);
         Label(Control.CpuState, 40, 452, 570, 63, Ink, _normal, Panel, wrap: true);
         Label(Control.CpuKeyLabel, 40, 550, 570, 24, Ink, _medium, Panel);
         AddShortcutRow(Control.CpuKey, Control.CpuCapture, Control.CpuClear, 586);
-        var profile = _cpu.Current?.Profile ?? _settings.Cpu ?? new CpuProfile();
+        var profile = _cpu.Manual ?? _settings.Cpu ?? new CpuProfile();
         Text(Control.CpuValue, profile.Value.ToString(CultureInfo.InvariantCulture));
         Text(Control.CpuTime, (profile.Minutes == 0 ? 30u : profile.Minutes).ToString(CultureInfo.InvariantCulture));
     }
@@ -36,7 +38,7 @@ internal sealed partial class MainWindow
         SetTips((Control.CpuOpen, "CpuValueTip"), (Control.CpuValue, "CpuValueTip"), (Control.CpuUnits, "CpuValueTip"),
             (Control.CpuDurationMode, "CpuTimeTip"), (Control.CpuTime, "CpuTimeTip"), (Control.CpuApply, "CpuValueTip"),
             (Control.CpuRestore, "CpuRestoreTip"), (Control.CpuBack, "CpuBack"));
-        var p = _cpu.Current?.Profile ?? _settings.Cpu ?? new CpuProfile();
+        var p = _cpu.Manual ?? _settings.Cpu ?? new CpuProfile();
         int units = ComboIndex(Control.CpuUnits), duration = ComboIndex(Control.CpuDurationMode);
         FillCombo(Control.CpuUnits, [UiText.Get("CpuPercent"), UiText.Get("CpuMHz")], units < 0 ? (p.MHz ? 1 : 0) : units);
         FillCombo(Control.CpuDurationMode, [UiText.Get("CpuManual"), UiText.Get("CpuTimed")],
@@ -52,7 +54,7 @@ internal sealed partial class MainWindow
     internal void RenderCpuState()
     {
         var state = _cpu.Current;
-        EnableWindow(_controls[Control.CpuRestore], state != null);
+        EnableWindow(_controls[Control.CpuRestore], _cpu.Manual != null || state?.Pending == true);
         if (state == null || state.Pending)
         {
             Text(Control.CpuState, UiText.Get(state == null ? "CpuOff" : "CpuPending"));
@@ -60,8 +62,12 @@ internal sealed partial class MainWindow
         }
         try
         {
-            string value = state.Profile.Value + (state.Profile.MHz ? " " + UiText.Get("CpuMHz") : "%");
+            string value = string.Join(" + ", _cpu.EffectiveLimits.DefaultIfEmpty(state.Profile)
+                .Select(p => p.Value + (p.MHz ? " " + UiText.Get("CpuMHz") : "%")));
             string duration = state.Until is { } end ? UiText.Get("CpuUntil", end.LocalDateTime.ToString("g")) : UiText.Get("CpuManual");
+            if (_cpu.Combined)
+                duration = UiText.Get("CpuCombined") + (state.Until != null ? "\r\n" + UiText.Get("CpuManualEnd", duration) : "");
+            else if (state.Temporary) duration = UiText.Get(_cpu.InPreset ? "CpuPresetActive" : "CpuAppsActive");
             string scheme = PowerPlan.ReadName(state.Scheme);
             if (state.Scheme != PowerPlan.ActiveId()) scheme = UiText.Get("CpuInactiveScheme", scheme);
             Text(Control.CpuState, $"{scheme} · {value}\r\n{duration}");

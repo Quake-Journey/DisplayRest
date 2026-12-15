@@ -47,10 +47,10 @@ internal sealed partial class MainWindow
         Button(Control.CoresAdd, 475, 190, 135);
         Button(Control.CoresRemove, 475, 235, 135);
         Label(Control.CoresLabel, 40, 323, 565, 24, Ink, _medium, Panel);
-        Add(Control.CoresList, "LISTBOX", 40, 354, 570, 112, TabStop | 0x00A00109, Ink, Field);
-        Button(Control.CoresScan, 40, 476, 249);
-        Button(Control.CoresProposal, 300, 476, 310);
-        Label(Control.CoresEvidence, 40, 519, 570, 31, Muted, _small, Panel, wrap: true);
+        Add(Control.CoresList, "LISTBOX", 40, 354, 570, 102, TabStop | 0x00A00109, Ink, Field);
+        Button(Control.CoresScan, 40, 466, 249);
+        Button(Control.CoresProposal, 300, 466, 310);
+        Label(Control.CoresEvidence, 40, 507, 570, 42, Muted, _small, Panel, wrap: true);
         Button(Control.CoresApply, 40, 573, 249);
         Button(Control.CoresRestore, 300, 573, 310);
         Label(Control.CoresState, 40, 616, 570, 25, Ink, _small, Panel, wrap: true);

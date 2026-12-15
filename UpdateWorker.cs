@@ -122,6 +122,53 @@ internal static class UpdateWorker
         }
     }
 
+    internal static int FetchHelp(string locale)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            using var http = CreateClient(UserGuide.Version);
+            return FetchHelp(http, locale, timeout.Token).GetAwaiter().GetResult();
+        }
+        catch (Exception e) when (IsUpdateError(e)) { return 1; }
+    }
+
+    internal static async Task<int> FetchHelp(HttpClient http, string locale, CancellationToken token)
+    {
+        string tag = "v" + UserGuide.Release;
+        using var response = await http.GetAsync($"https://api.github.com/repos/{Repo}/releases/tags/{tag}", token);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+        var release = json.RootElement;
+        if (release.GetProperty("tag_name").GetString() != tag || release.GetProperty("draft").GetBoolean()) return 1;
+        int result = 0;
+        foreach (string language in new[] { "ru", "en" })
+        {
+            if ((locale != "all" && locale != language) || UserGuide.Find(language) != null) continue;
+            try
+            {
+                var asset = FindAsset(release.GetProperty("assets"), tag, UserGuide.Version, UserGuide.Name(language));
+                if (asset == null || asset.Size > 20 * 1024 * 1024) { result = 1; continue; }
+                try { await SaveGuide(http, asset, UserGuide.Local(language), token); }
+                catch (UnauthorizedAccessException) { await SaveGuide(http, asset, UserGuide.Cache(language), token); }
+            }
+            catch (Exception error) when (IsUpdateError(error)) { result = 1; }
+        }
+        return result;
+    }
+
+    private static async Task SaveGuide(HttpClient http, ReleaseAsset asset, string target, CancellationToken token)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        string temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await Download(http, asset, temporary, token, document: true);
+            File.Move(temporary, target);
+        }
+        finally { AutomaticUpdate.TryDelete(temporary); }
+    }
+
     private static async Task<ReleaseAsset?> ReadLatest(HttpClient http, Version current, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Latest);
@@ -159,7 +206,7 @@ internal static class UpdateWorker
         return null;
     }
 
-    private static async Task Download(HttpClient http, ReleaseAsset asset, string stage, CancellationToken token)
+    private static async Task Download(HttpClient http, ReleaseAsset asset, string stage, CancellationToken token, bool document = false)
     {
         var url = asset.Url;
         for (int i = 0; i < 4; i++)
@@ -196,6 +243,12 @@ internal static class UpdateWorker
                 output.Flush(flushToDisk: true);
             }
 
+            if (document)
+            {
+                using var file = File.OpenRead(stage);
+                if (file.ReadByte() != 'P' || file.ReadByte() != 'K') throw new InvalidDataException();
+                return;
+            }
             var info = FileVersionInfo.GetVersionInfo(stage);
             if (info.ProductName != "DisplayRest" || !TryVersion(info.ProductVersion, out var binary) || binary != asset.Version)
                 throw new IOException("Release asset version or product name mismatch.");

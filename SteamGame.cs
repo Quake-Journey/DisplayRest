@@ -71,13 +71,13 @@ internal sealed class SteamGame
         return null;
     }
 
-    internal void Launch(string? arguments)
+    internal void Launch(string? arguments, CancellationToken cancellation = default)
     {
         if (AlreadyRunning) throw new RestUnavailableException("SteamAlreadyRunning");
         var start = new ProcessStartInfo(_client) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(_client)!,
             Arguments = $"-applaunch {_id}" + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments) };
         using var request = Process.Start(start) ?? throw new Win32Exception();
-        WaitForStart();
+        WaitForStart(cancellation);
     }
 
     // The console log provides evidence of a relaunch request before Steam marks the app
@@ -108,7 +108,7 @@ internal sealed class SteamGame
         catch (Exception e) when (FileError(e)) { }
     }
 
-    internal bool FollowDirectLaunch(bool observedRunning, bool earlyFailure)
+    internal bool FollowDirectLaunch(bool observedRunning, bool earlyFailure, CancellationToken cancellation = default)
     {
         if (AlreadyRunning) return false;
         ReadLaunchEvents();
@@ -116,8 +116,8 @@ internal sealed class SteamGame
         // This also covers a cold client that hasn't written its relaunch request yet.
         bool handedOff = _requested || (!observedRunning && earlyFailure);
         if (!handedOff && !observedRunning && !Running) return false;
-        if (!observedRunning && handedOff) WaitForStart();
-        WaitForExit();
+        if (!observedRunning && handedOff) WaitForStart(cancellation);
+        WaitForExit(cancellation);
         return handedOff;
     }
 
@@ -128,22 +128,28 @@ internal sealed class SteamGame
         return _removed;
     }
 
-    private void WaitForStart()
+    private void WaitForStart(CancellationToken cancellation)
     {
         var timer = Stopwatch.StartNew();
         while (!StartedOrFinished())
         {
+            cancellation.ThrowIfCancellationRequested();
             if (timer.Elapsed >= TimeSpan.FromSeconds(30))
             {
-                if (!SteamWaitDialog.Wait(StartedOrFinished)) throw new RestUnavailableException("SteamWaitCancelled");
+                if (!SteamWaitDialog.Wait(() => cancellation.IsCancellationRequested || StartedOrFinished())) throw new RestUnavailableException("SteamWaitCancelled");
+                cancellation.ThrowIfCancellationRequested();
                 return;
             }
             Thread.Sleep(200);
         }
     }
 
-    internal void WaitForExit()
+    internal void WaitForExit(CancellationToken cancellation = default)
     {
-        while (Running) Thread.Sleep(300);
+        while (Running)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            Thread.Sleep(300);
+        }
     }
 }

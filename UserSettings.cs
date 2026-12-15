@@ -113,7 +113,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     ScreenBinding[]? ScreenBindings = null, Shortcut? CycleOutputShortcut = null, Shortcut? GamepadMouseShortcut = null,
     CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null,
     Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat, LaunchProfile[]? LaunchProfiles = null,
-    FormatToggle[]? FormatToggles = null, Dictionary<string, SavedMonitorModes>? MonitorModes = null)
+    FormatToggle[]? FormatToggles = null, Dictionary<string, SavedMonitorModes>? MonitorModes = null,
+    CpuWatch? CpuApplications = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -147,6 +148,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
             throw new InvalidDataException("Файл параметров содержит недопустимый пресет или повторяющуюся горячую клавишу.");
         if (settings.UpdateIntervalHours is not (1 or 12 or 24))
             settings = settings with { UpdateIntervalHours = 24 };
+        if (settings.CpuApplications is { Valid: false }) throw new InvalidDataException("Invalid CPU application rule.");
         if (settings.Cpu is { Valid: false })
             settings = settings with { Cpu = null };
         return Enum.IsDefined(settings.Language) ? settings : settings with { Language = LanguagePreference.System };

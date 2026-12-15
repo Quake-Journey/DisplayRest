@@ -8,7 +8,7 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle, Diagnostics }
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle, Diagnostics, Steps, CpuApps, Commands }
     private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver", "TabMaps", "TabLaunch"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
@@ -20,8 +20,8 @@ internal sealed partial class MainWindow
     private HdrDisplays.Monitor[] _monitors = [];
     private BluetoothGamepads.Controller[] _controllers = [];
 
-    private static Control TabControl(Page page) => Control.TabDisplays + (int)(page switch
-        { Page.Output => Page.Displays, Page.Cpu or Page.Cores => Page.Pc, Page.Toggle => Page.Launch, Page.Diagnostics => Page.Settings, _ => page });
+    private static Control TabControl(Page page) => page == Page.Commands ? Control.CommandsOpen : Control.TabDisplays + (int)(page switch
+        { Page.Output => Page.Displays, Page.Steps => Page.Presets, Page.Cpu or Page.Cores or Page.CpuApps => Page.Pc, Page.Toggle => Page.Launch, Page.Diagnostics => Page.Settings, _ => page });
 
     private void CreateNavigation()
     {
@@ -129,7 +129,14 @@ internal sealed partial class MainWindow
     private void ShowPage(Page page)
     {
         StopCapture();
+        if (page == Page.Commands && !_controls.ContainsKey(Control.CmdKind))
+        {
+            CreateCommandControls();
+            _buildingPage = null;
+            RenderCommandLanguage();
+        }
         _page = page;
+        InvalidateRect(_controls[Control.CommandsOpen], 0, false);
         foreach (var (id, controlPage) in _controlPages)
             ShowWindow(_controls[id], controlPage == page ? 4 : 0);
         foreach (var index in Enumerable.Range(0, PageKeys.Length))
@@ -137,6 +144,8 @@ internal sealed partial class MainWindow
         Text(Control.Status, "");
         InvalidateRect(Handle, 0, false);
         RefreshPage();
+        if (page == Page.Commands) LoadCommandChoices();
+        if (page == Page.Steps) ShowStepInputs(StepType);
         if (page == Page.Launch) ReadLaunchDevices();
         if (page == Page.Toggle) ReadToggleDevices();
         if (page == Page.Diagnostics && _diagnosticsText == null) RefreshDiagnostics();
@@ -163,6 +172,9 @@ internal sealed partial class MainWindow
                 Card(146, 357); Card(371, 498); Card(517, 646);
                 ShortcutField(440); ShortcutField(590);
                 break;
+            case Page.Commands: Card(146, 424); Card(434, 646); break;
+            case Page.Steps: Card(146, 355); Card(365, 643); break;
+            case Page.CpuApps: Card(146, 443); Card(454, 643); break;
             case Page.Presets: Card(146, 643); ShortcutField(516); break;
             case Page.Maps: Card(146, 239); Card(252, 576); ShortcutField(377); ShortcutField(462); break;
             case Page.Launch: Card(146, 250); Card(260, 644); ShortcutField(524); break;
@@ -215,6 +227,8 @@ internal sealed partial class MainWindow
         RenderActionShortcuts();
         RenderSaverLanguage();
         RenderPresetLanguage();
+        RenderStepLanguage();
+        RenderApplicationsLanguage();
         RenderMapLanguage();
         RenderLaunchLanguage();
         RenderToggleLanguage();
@@ -232,6 +246,7 @@ internal sealed partial class MainWindow
             case Page.Output: RefreshOutputs(); break;
             case Page.Pc: RenderPcState(); break;
             case Page.Cpu: RenderCpuState(); break;
+            case Page.Presets: RenderPresetPreview(); break;
             case Page.Cores: RefreshCorePage(); break;
             case Page.Gamepads: RefreshGamepads(); break;
             case Page.Settings: RefreshStartup(); break;
@@ -373,6 +388,7 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (id is >= Control.CommandsOpen and <= Control.CmdExplain) return CommandBuilder(id, notification);
         if (id is >= Control.DiagnosticsOpen and <= Control.DiagnosticsProbe && notification == 0)
             return DiagnosticsCommand(id);
         if (id == Control.IdleRepeat && notification == 0x0300)
@@ -403,6 +419,8 @@ internal sealed partial class MainWindow
             RenderCpuDuration();
             return true;
         }
+        if (id is >= Control.StepHeading and <= Control.StepInfo) return StepCommand(id, notification);
+        if (id is >= Control.AppsOpen and <= Control.AppsHint) return ApplicationsCommand(id, notification);
         if (PresetCommand(id, notification))
             return true;
         if (id == Control.UpdateInterval && notification == 1)
@@ -490,7 +508,7 @@ internal sealed partial class MainWindow
             case Control.CpuBack: ShowPage(Page.Pc); return true;
             case Control.CpuApply: ApplyCpu(); return true;
             case Control.CpuRestore:
-                if (_setCpu(null)) SetStatus("CpuRestored");
+                if (_setCpu(null)) SetStatus(_cpu.Current != null ? "CpuManualRemoved" : "CpuRestored");
                 return true;
             case Control.CpuCapture: BeginCapture(CommandTarget.CpuLimit); return true;
             case Control.CpuClear: Save(_settings.SetShortcut(CommandTarget.CpuLimit, null)); return true;
@@ -549,7 +567,6 @@ internal sealed partial class MainWindow
         if (target == CommandTarget.Preset)
         {
             _draftShortcut = shortcut;
-            _presetDirty = true;
             RenderPresetButtons();
             RenderActionShortcuts();
         }

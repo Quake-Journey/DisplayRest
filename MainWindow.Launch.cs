@@ -314,6 +314,11 @@ internal sealed partial class MainWindow
                 case Control.LaunchRefresh: ReadLaunchDevices(refresh: true); break;
                 case Control.LaunchNew: if (ConfirmLaunchDiscard()) LoadLaunch(null); break;
                 case Control.LaunchDelete:
+                    if (_settings.PresetList.FirstOrDefault(p => p.Sequence.Any(s => s.Action == RestAction.Game && s.Profile == _launchId)) is { } owner)
+                    {
+                        ReportAction(UiText.Get("GameStepInUse", owner.Name), true);
+                        break;
+                    }
                     if (_settings.FindLaunch(_launchId) is { } saved && MessageBox(Handle, UiText.Get("LaunchDeleteConfirm", saved.Name), App.Name, 0x124) == 6 &&
                         Save(_settings with { LaunchProfiles = _settings.Launches.Where(p => p.Id != _launchId).ToArray() })) LoadLaunch(null);
                     break;

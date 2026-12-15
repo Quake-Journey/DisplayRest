@@ -16,7 +16,10 @@ internal static unsafe class TaskbarMenu
     private static readonly Guid ObjectCollection = new("5632b1a4-e38a-400a-928a-d4cd63230295");
     private static readonly Guid ObjectArray = new("92ca9dcd-5622-4bba-a805-5e9f541bd8c9");
 
-    internal static string CreateProfileShortcut(LaunchProfile profile, string directory)
+    internal static string CreateProfileShortcut(LaunchProfile profile, string directory) =>
+        CreateShortcut(profile.Name, LaunchProfile.CommandArguments(profile.Name), directory);
+
+    internal static string CreateShortcut(string titleText, string arguments, string directory)
     {
         int apartment = CoInitializeEx(0, 2);
         if (apartment != unchecked((int)0x80010106)) Marshal.ThrowExceptionForHR(apartment);
@@ -25,11 +28,11 @@ internal static unsafe class TaskbarMenu
         {
             Marshal.ThrowExceptionForHR(CoCreateInstance(in ShellLinkClass, 0, 1, in ShellLink, out link));
             Marshal.ThrowExceptionForHR(StringMethod(link, 20, Environment.ProcessPath!));
-            Marshal.ThrowExceptionForHR(StringMethod(link, 11, LaunchProfile.CommandArguments(profile.Name)));
-            Marshal.ThrowExceptionForHR(StringMethod(link, 7, profile.Name));
+            Marshal.ThrowExceptionForHR(StringMethod(link, 11, arguments));
+            Marshal.ThrowExceptionForHR(StringMethod(link, 7, titleText));
             var persistFile = new Guid("0000010b-0000-0000-c000-000000000046");
             Marshal.ThrowExceptionForHR(Query(link, in persistFile, out file));
-            string title = "PC Rest - " + string.Concat(profile.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd(' ', '.');
+            string title = "PC Rest - " + string.Concat(titleText.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).TrimEnd(' ', '.');
             for (int i = 1; ; i++)
             {
                 string path = Path.Combine(directory, title + (i == 1 ? "" : $" ({i})") + ".lnk");
