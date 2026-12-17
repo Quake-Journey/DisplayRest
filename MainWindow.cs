@@ -97,7 +97,10 @@ internal sealed partial class MainWindow : IDisposable
     private bool _startupOtherPath;
 
     internal nint Handle => _window.Handle;
-    internal bool HasPendingEdits => _toggleDirty || LaunchEdited || _mapDirty || _presetDirty || _editingTimer || SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited || ApplicationsEdited;
+    internal bool BusyForUpdate => _pickingApp || _capturing || _readingDiagnostics || !IsWindowEnabled(Handle);
+    internal bool HasPendingEdits => _toggleDirty || LaunchEdited || _mapDirty || _presetDirty ||
+        _page is Page.Steps or Page.Commands || _commandSteps.Count != 0 || _editingTimer ||
+        SaverTimeEdited || IdleRepeatEdited || _capturing || CpuEdited || CoresEdited || ApplicationsEdited;
 
     internal MainWindow(DisplayControl control, UserSettings settings, bool displaysOff, bool settingsError,
         Action<UserSettings> change, Action<UserSettings, bool> switchProfile, CpuLimit cpu, Func<CpuProfile?, bool> setCpu,
@@ -389,7 +392,9 @@ internal sealed partial class MainWindow : IDisposable
                 break;
             case Control.CloseToTray: Save(_settings with { CloseToTray = IsChecked(id) }); break;
             case Control.StartInTray: Save(_settings with { StartInTray = IsChecked(id) }); break;
-            case Control.AutoUpdate: Save(_settings with { AutoUpdate = IsChecked(id) }); break;
+            case Control.AutoUpdate:
+                Save(_settings with { AutoUpdate = IsChecked(id), Reminder = null });
+                break;
             case Control.Startup: ChangeStartup(); break;
             case Control.Apply: ApplyTimer(); break;
             case Control.ToggleDisplay: _control.Toggle(); break;
@@ -448,6 +453,12 @@ internal sealed partial class MainWindow : IDisposable
             Text(Control.Status, "");
         RenderShortcut();
         RenderActionShortcuts();
+    }
+
+    internal void SyncPreferences(UserSettings settings)
+    {
+        _settings = settings;
+        RenderIdlePauseState();
     }
 
     private bool Save(UserSettings settings)
@@ -523,7 +534,6 @@ internal sealed partial class MainWindow : IDisposable
         Check(Control.StartInTray, _settings.StartInTray);
         Check(Control.AutoUpdate, _settings.AutoUpdate);
         SendMessage(_controls[Control.UpdateInterval], ComboSelect, Array.IndexOf(UpdateHours, _settings.UpdateIntervalHours));
-        EnableWindow(_controls[Control.UpdateInterval], _settings.AutoUpdate);
         Check(Control.MouseWake, _settings.WakeByMouse);
         Check(Control.KeyboardWake, _settings.WakeByKeyboard);
     }
@@ -792,14 +802,17 @@ internal sealed partial class MainWindow : IDisposable
         RestoreDC(item.Dc, saved);
     }
 
-    private void Rounded(nint dc, Rect rect, nint border, nint fill, int radius)
+    private void Rounded(nint dc, Rect rect, nint border, nint fill, int radius) =>
+        DrawRounded(dc, rect, border, fill, Px(radius));
+
+    private static void DrawRounded(nint dc, Rect rect, nint border, nint fill, int radius)
     {
         // Both rounded passes use brushes, so there is no selected pen to allocate.
         var pen = SelectObject(dc, GetStockObject(8)); // NULL_PEN
         var brush = SelectObject(dc, border);
-        RoundRect(dc, rect.Left, rect.Top, rect.Right, rect.Bottom, Px(radius), Px(radius));
+        RoundRect(dc, rect.Left, rect.Top, rect.Right, rect.Bottom, radius, radius);
         SelectObject(dc, fill);
-        RoundRect(dc, rect.Left + 1, rect.Top + 1, rect.Right - 1, rect.Bottom - 1, Px(radius), Px(radius));
+        RoundRect(dc, rect.Left + 1, rect.Top + 1, rect.Right - 1, rect.Bottom - 1, radius, radius);
         SelectObject(dc, brush);
         SelectObject(dc, pen);
     }

@@ -76,7 +76,7 @@ internal sealed partial class DisplayControl : IDisposable
             bool intervalChanged = _settings.IdleRepeatSeconds != settings.IdleRepeatSeconds;
             _settings = settings;
             _bindings = bindings;
-            if (intervalChanged && IdleSleepPaused) StartIdlePause();
+            SyncIdlePause(intervalChanged);
             if (previous.Count != bindings.Count || previous.Any(entry =>
                 !bindings.TryGetValue(entry.Key, out var command) || command != entry.Value))
                 ConfigureGamepads();
@@ -200,6 +200,7 @@ internal sealed partial class DisplayControl : IDisposable
             ConfigureGamepads();
             _restoreSaver = ScreenSaver.RestorePending;
             if (_restoreSaver) StopIdlePause(notify: false);
+            SyncIdlePause();
             started.SetResult();
             NativeWindow.Pump();
         }
@@ -249,9 +250,11 @@ internal sealed partial class DisplayControl : IDisposable
                     RecheckWake();
                 return 0;
             case PowerBroadcast when wParam is 0x04 or 0x06 or 0x07 or 0x12: // Suspend or resume.
-                StopIdlePause();
+                _suspended = wParam == 0x04;
+                if (_suspended) StopIdlePause();
                 CancelSleep();
                 AcceptDisplayOn();
+                if (!_suspended) SyncIdlePause();
                 _wakeQueued = false;
                 return 0;
             case TimerMessage when wParam == 1:
@@ -363,6 +366,9 @@ internal sealed partial class DisplayControl : IDisposable
         _offRequestedUntil = now + 2200;
         _ignoreWakeUntil = now + 260;
         SetDisplays(_window, on: false);
+        // Retry only if Windows never acknowledges the display-off request.
+        if (_settings.IdlePauseEnabled && !_restoreSaver && !_releasePower)
+            SetTimer(_window, IdlePauseTimer, 2500);
     }
 
     private void Wake()
@@ -383,6 +389,7 @@ internal sealed partial class DisplayControl : IDisposable
         if (_off == value)
             return;
         _off = value;
+        if (!value) SyncIdlePause();
         ConfigureMouse();
         if (value)
             CancelSleep();
@@ -437,8 +444,6 @@ internal sealed partial class DisplayControl : IDisposable
             nint foreground = GetForegroundWindow();
             Post(() => QueueMappedKeys(command.Preset, foreground));
         }
-        else if (command.Target == CommandTarget.PauseIdleSleep)
-            ToggleIdlePause();
         else if (command.Target == CommandTarget.GamepadMouse)
             ChangeMouseMode();
         else if (command.Target != CommandTarget.Displays)

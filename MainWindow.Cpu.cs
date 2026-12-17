@@ -7,6 +7,8 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
+    private CpuProfile _cpuEditorBaseline = new();
+
     private void CreateCpuControls()
     {
         _buildingPage = Page.Cpu;
@@ -25,7 +27,9 @@ internal sealed partial class MainWindow
         Label(Control.CpuState, 40, 452, 570, 63, Ink, _normal, Panel, wrap: true);
         Label(Control.CpuKeyLabel, 40, 550, 570, 24, Ink, _medium, Panel);
         AddShortcutRow(Control.CpuKey, Control.CpuCapture, Control.CpuClear, 586);
-        var profile = _cpu.Manual ?? _settings.Cpu ?? new CpuProfile();
+        // A standalone preset may have left a different active limit. The initially
+        // displayed values are not an unsaved edit and must not block an update.
+        var profile = _cpuEditorBaseline = _cpu.Manual ?? _settings.Cpu ?? new CpuProfile();
         Text(Control.CpuValue, profile.Value.ToString(CultureInfo.InvariantCulture));
         Text(Control.CpuTime, (profile.Minutes == 0 ? 30u : profile.Minutes).ToString(CultureInfo.InvariantCulture));
     }
@@ -49,7 +53,7 @@ internal sealed partial class MainWindow
 
     private void RenderCpuDuration() => EnableWindow(_controls[Control.CpuTime], ComboIndex(Control.CpuDurationMode) == 1);
 
-    private bool CpuEdited => !TryReadCpu(out var p) || p != (_settings.Cpu ?? new CpuProfile());
+    private bool CpuEdited => !TryReadCpu(out var p) || p != _cpuEditorBaseline;
 
     internal void RenderCpuState()
     {
@@ -89,6 +93,9 @@ internal sealed partial class MainWindow
     {
         if (!TryReadCpu(out var profile)) { SetStatus("CpuInvalid", true); return; }
         if (_setCpu(profile) && Save(_settings with { Cpu = profile }))
+        {
+            _cpuEditorBaseline = profile;
             SetStatus("CpuApplied");
+        }
     }
 }

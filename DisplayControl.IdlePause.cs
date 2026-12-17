@@ -16,21 +16,37 @@ internal sealed partial class DisplayControl
     private bool _restoreSaver, _releasePower;
     internal event Action<bool>? IdlePauseChanged; // true if Windows rejected the request
 
-    // The timer and every execution-state call run on the same long-lived input thread.
-    internal void ToggleIdlePause() => Post(() =>
+    // A user preference survives shutdown. The Windows request belongs only to
+    // this input thread and must be released while the PC or screens sleep.
+    private bool _suspended, _pauseFailed;
+
+    private void SyncIdlePause(bool intervalChanged = false)
     {
-        if (IdleSleepPaused) StopIdlePause();
-        else if (!IsOff && !_sleepPending && !_sleepAfterModifiers && !_restoreSaver && !_releasePower) StartIdlePause();
-    });
+        if (!_settings.IdlePauseEnabled)
+        {
+            _pauseFailed = false;
+            StopIdlePause();
+            if (!_restoreSaver && !_releasePower) KillTimer(_window, IdlePauseTimer);
+            return;
+        }
+        if (_suspended || _off || _restoreSaver || _releasePower) return;
+        if (IsOff || _sleepPending || _sleepAfterModifiers)
+        {
+            if (!IdleSleepPaused) SetTimer(_window, IdlePauseTimer, 2500);
+            return;
+        }
+        if (!IdleSleepPaused || intervalChanged) StartIdlePause();
+    }
 
     private void StartIdlePause()
     {
         uint repeatMs = (uint)_settings.IdleRepeatSeconds * 1000;
         if (SetTimer(_window, IdlePauseTimer, repeatMs) == 0 || SetThreadExecutionState(KeepAwake) == 0)
         {
-            StopIdlePause(failed: true);
+            IdleRequestFailed();
             return;
         }
+        _pauseFailed = false;
         if (IdleSleepPaused) return;
         try { IdleSaverStatus = ScreenSaver.PauseForSession(); }
         catch (Exception e) when (SaverAccessError(e)) { IdleSaverStatus = "IdleSaverUnavailable"; }
@@ -39,16 +55,26 @@ internal sealed partial class DisplayControl
         _postToUi(() => IdlePauseChanged?.Invoke(false));
     }
 
+    private void IdleRequestFailed()
+    {
+        StopIdlePause(failed: true, notify: !_pauseFailed);
+        _pauseFailed = true;
+        if (!_restoreSaver && !_releasePower) SetTimer(_window, IdlePauseTimer, 30000);
+    }
+
     private static bool SaverAccessError(Exception e) =>
         e is Win32Exception or IOException or UnauthorizedAccessException or SecurityException;
 
     private void IdlePauseTick()
     {
-        if (!IdleSleepPaused)
+        if (IdleSleepPaused)
         {
-            if (_releasePower || _restoreSaver) StopIdlePause(notify: false);
+            if (SetThreadExecutionState(KeepAwake) == 0) IdleRequestFailed();
+            return;
         }
-        else if (SetThreadExecutionState(KeepAwake) == 0) StopIdlePause(failed: true);
+        KillTimer(_window, IdlePauseTimer);
+        if (_releasePower || _restoreSaver) StopIdlePause(notify: false);
+        SyncIdlePause();
     }
 
     private void StopIdlePause(bool failed = false, bool notify = true)

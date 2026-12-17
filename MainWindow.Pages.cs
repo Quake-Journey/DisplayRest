@@ -220,7 +220,7 @@ internal sealed partial class MainWindow
         RenderMouseMode();
         SetLabels((Control.IdleTitle, "IdlePause"), (Control.IdleRepeatLabel, "IdleRepeat"),
             (Control.IdleApply, "Apply"), (Control.IdleKeyLabel, "IdleKeyLabel"));
-        SetTips((Control.IdleToggle, "IdleHint"), (Control.IdleRepeat, "IdleIntervalTip"), (Control.IdleApply, "IdleIntervalTip"));
+        SetTips((Control.IdleToggle, "IdlePauseTip"), (Control.IdleRepeat, "IdleIntervalTip"), (Control.IdleApply, "IdleIntervalTip"));
         RenderIdlePauseState();
         RenderCpuLanguage();
         RenderCoreLanguage();
@@ -287,8 +287,9 @@ internal sealed partial class MainWindow
 
     internal void RenderIdlePauseState()
     {
-        Text(Control.IdleToggle, UiText.Get(_control.IdleSleepPaused ? "IdleStop" : "IdleStart"));
-        Text(Control.IdleStatus, UiText.Get(_control.IdleSleepPaused ? _control.IdleSaverStatus : "IdleHint"));
+        Text(Control.IdleToggle, UiText.Get(_settings.IdlePauseEnabled ? "IdleStop" : "IdleStart"));
+        Text(Control.IdleStatus, UiText.Get(!_settings.IdlePauseEnabled ? "IdleHint" :
+            _control.IdleSleepPaused ? _control.IdleSaverStatus : "IdleResumePending"));
         EnableWindow(_controls[Control.IdleApply], IdleRepeatEdited);
         if (_page == Page.Saver) RefreshSaver();
     }
@@ -466,7 +467,8 @@ internal sealed partial class MainWindow
         switch (id)
         {
             case Control.IdleToggle:
-                if (_control.IdleSleepPaused || !IdleRepeatEdited || ApplyIdleRepeat()) _control.ToggleIdlePause();
+                if (_settings.IdlePauseEnabled || !IdleRepeatEdited || ApplyIdleRepeat())
+                    _execute(new(CommandTarget.PauseIdleSleep), false);
                 return true;
             case Control.IdleApply: ApplyIdleRepeat(); return true;
             case Control.IdleCapture: BeginCapture(CommandTarget.PauseIdleSleep); return true;

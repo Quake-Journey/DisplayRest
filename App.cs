@@ -40,6 +40,8 @@ internal sealed partial class App
     private bool _exitRequested;
     private bool _showingDuplicateWarning;
     private AutomaticUpdate? _updates;
+    private MainWindow.UpdateWindow? _updateWindow;
+    private bool _updatingApp;
     private bool _runningActions;
     private readonly CpuLimit _cpu = new();
     private readonly CoreRule _coreRule = new();
@@ -61,8 +63,8 @@ internal sealed partial class App
         if (args is ["--launch-profile" or "--toggle-monitor", _])
             return LaunchProfile.Run(args);
         if (args is ["--fetch-help", "ru" or "en" or "all"]) return UpdateWorker.FetchHelp(args[1]);
-        if (args is ["--check-update"])
-            return UpdateWorker.Check();
+        if (args is ["--check-update"] or ["--check-update", "--notes"])
+            return UpdateWorker.Check(notes: args.Length == 2);
         if (args.Length != 0 && args[0] == "--update-worker")
             return UpdateWorker.Run(Instance, args);
         if (command == null && args.Contains("--exit", StringComparer.OrdinalIgnoreCase))
@@ -150,15 +152,17 @@ internal sealed partial class App
                     UserGuide.AfterUpdate();
                 }
                 NativeWindow.Pump(() => _blackScreen is null ? _window?.Handle ?? 0 : 0,
-                    message => _blackScreen is null && _window?.FilterMessage(message) == true);
+                    message => _updateWindow?.FilterMessage(message) == true ||
+                        (_blackScreen is null && _window?.FilterMessage(message) == true));
             }
             finally
             {
                 exitWait.Unregister(null);
                 openWait.Unregister(null);
                 ClearAutomaticLimits();
-                if (_cpu.Current is { Until: not null })
+                if (!_updatingApp && _cpu.Current is { Until: not null })
                     ChangeCpu(null);
+                _updateWindow?.Dispose();
                 _updates?.Dispose();
                 CloseBlackScreen();
                 DestroySettingsWindow();
@@ -216,7 +220,7 @@ internal sealed partial class App
                 Exit();
                 return 0;
             case TimerMessage when wParam == 2:
-                // A manual offer runs a modal message loop. Do not re-enter the scheduler.
+                // The next check is armed after polling or when the user answers the offer.
                 KillTimer(window, 2);
                 if (_updates?.Poll() is uint delay && delay != 0 && !_exitRequested)
                     SetTimer(window, 2, delay);
@@ -286,6 +290,11 @@ internal sealed partial class App
         {
             try { LaunchProfile.Start(command); }
             catch (Exception e) when (e is Win32Exception or IOException) { ShowActionFailure(e.Message); }
+            return;
+        }
+        if (command.Target == CommandTarget.PauseIdleSleep)
+        {
+            SavePreferences(_settings with { IdlePauseEnabled = !_settings.IdlePauseEnabled });
             return;
         }
         if (command.Target == CommandTarget.CpuLimit)
@@ -434,7 +443,7 @@ internal sealed partial class App
         {
             AppendMenu(menu, 0, OpenCommand, UiText.Get("MenuOpen"));
             AppendMenu(menu, 0, ToggleCommand, UiText.Get(_displaysOff ? "MenuDisplayOn" : "MenuDisplayOff"));
-            AppendMenu(menu, _control.IdleSleepPaused ? 8u : 0u, IdlePauseCommand, UiText.Get("IdlePause"));
+            AppendMenu(menu, _settings.IdlePauseEnabled ? 8u : 0u, IdlePauseCommand, UiText.Get("IdlePause"));
             var running = _presetCancellation;
             if (running is { IsCancellationRequested: false })
                 AppendMenu(menu, 0, StopPresetCommand, UiText.Get("MenuStopPreset"));
@@ -453,7 +462,7 @@ internal sealed partial class App
             {
                 case OpenCommand: OpenWindow(); break;
                 case ToggleCommand: _control.Toggle(); break;
-                case IdlePauseCommand: _control.ToggleIdlePause(); break;
+                case IdlePauseCommand: Execute(new(CommandTarget.PauseIdleSleep), false); break;
                 case StopPresetCommand:
                     if (running != null && running == _presetCancellation &&
                         MessageBox(_host.Handle, UiText.Get("StopPresetConfirm"), Name, 0x124) == 6 &&
@@ -505,9 +514,10 @@ internal sealed partial class App
 
     private void ConfigureUpdateTimer()
     {
-        _updates ??= new AutomaticUpdate(Instance, Post, CanInstallUpdate, OfferUpdate,
-            status => _window?.ShowUpdateStatus(status), Exit);
-        _updates.Configure(_settings.AutoUpdate, _settings.UpdateIntervalHours);
+        _updates ??= new AutomaticUpdate(Instance, Post, CanInstallUpdate, CanShowUpdate, OfferUpdate,
+            reminder => SavePreferences(_settings with { Reminder = reminder }),
+            status => _window?.ShowUpdateStatus(status), () => { _updatingApp = true; Exit(); });
+        _updates.Configure(_settings.AutoUpdate, _settings.UpdateIntervalHours, _settings.Reminder);
         SetTimer(_host.Handle, 2, 250);
     }
 
@@ -577,30 +587,52 @@ internal sealed partial class App
 
     private void CheckUpdates()
     {
+        if (_updateWindow != null) { _updateWindow.Show(); return; }
         _updates!.CheckManually();
         SetTimer(_host.Handle, 2, 250);
     }
 
-    private bool CanInstallUpdate(bool manual) => !_exitRequested && _presetCancellation == null && !_runningActions && !_displaysOff &&
-        _blackScreen is null && (manual ? _window?.HasPendingEdits != true :
-            _settings.AutoUpdate && _window is null && !_control.IdleSleepPaused);
+    private bool UpdateReady => !_exitRequested && !_showingDuplicateWarning && _presetCancellation == null &&
+        !_runningActions && !_displaysOff && _blackScreen == null && _window?.BusyForUpdate != true;
 
-    private bool OfferUpdate(string version)
+    private bool CanShowUpdate() => UpdateReady && IsInputDesktop();
+
+    // Check twice, including immediately before allowing the worker to replace this process.
+    private bool CanInstallUpdate(bool confirmed) => (confirmed || _settings.AutoUpdate) &&
+        UpdateReady && _window?.HasPendingEdits != true;
+
+    private void OfferUpdate(AvailableUpdate release)
     {
-        var window = _window;
-        if (window is null || _exitRequested || _displaysOff || _blackScreen is not null)
-            return false;
-        string prompt = window.HasPendingEdits ? "UpdateOfferDraft" : "UpdateOffer";
-        if (MessageBox(window.Handle, UiText.Get(prompt, version), Name, 0x124) != 6 || _window != window || _exitRequested)
-            return false;
-        if (window.HasPendingEdits)
-            DestroySettingsWindow();
-        return true;
+        _updateWindow = new MainWindow.UpdateWindow(release, install => Post(() =>
+        {
+            _updateWindow?.Dispose();
+            _updateWindow = null;
+            _updates!.Answer(install);
+            SetTimer(_host.Handle, 2, 250);
+            if (_window == null) SetTimer(_host.Handle, 8, 3500);
+        }));
+        _updateWindow.Show();
+    }
+
+    // The tray, keyboard and settings window all share the same preference.
+    // Keep an open editor in sync without replacing any unsaved fields.
+    private void SavePreferences(UserSettings settings)
+    {
+        try { settings.Save(); }
+        catch (Exception e) when (ProfileStore.IsError(e))
+        {
+            // A read-only profile must still allow the user to end an active pause.
+            ShowActionFailure(UiText.Get("SettingsWriteError"));
+            if (settings.IdlePauseEnabled || !_settings.IdlePauseEnabled) return;
+        }
+        UpdateSettings(settings);
+        _window?.SyncPreferences(settings);
     }
 
     private void UpdateSettings(UserSettings settings)
     {
         bool languageChanged = settings.Language != _settings.Language;
+        bool enableAutomatic = settings.AutoUpdate && !_settings.AutoUpdate;
         bool updatesChanged = settings.AutoUpdate != _settings.AutoUpdate || settings.UpdateIntervalHours != _settings.UpdateIntervalHours;
         bool applicationsChanged = settings.CpuApplications != _settings.CpuApplications;
         _settings = settings;
@@ -611,8 +643,14 @@ internal sealed partial class App
         }
         _settingsError = false;
         _control.Update(settings);
+        if (enableAutomatic && _updateWindow != null)
+        {
+            _updateWindow.Dispose();
+            _updateWindow = null;
+        }
         if (updatesChanged)
             ConfigureUpdateTimer();
+        else if (_updates?.WaitingToInstall == true) SetTimer(_host.Handle, 2, 250);
         if (languageChanged)
         {
             _jumpListApplied = false;
@@ -624,6 +662,7 @@ internal sealed partial class App
     {
         UiText.Use(settings.Language);
         UpdateSettings(settings);
+        ConfigureUpdateTimer();
         if (migrated) return;
         // Recreate editors on a profile replacement so their draft IDs and values
         // cannot be saved into the profile just selected.

@@ -114,7 +114,7 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null,
     Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat, LaunchProfile[]? LaunchProfiles = null,
     FormatToggle[]? FormatToggles = null, Dictionary<string, SavedMonitorModes>? MonitorModes = null,
-    CpuWatch? CpuApplications = null)
+    CpuWatch? CpuApplications = null, bool IdlePauseEnabled = false, UpdateReminder? Reminder = null)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";

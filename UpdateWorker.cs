@@ -19,7 +19,7 @@ internal static class UpdateWorker
     private static readonly Uri Latest = new($"https://api.github.com/repos/{Repo}/releases/latest");
     private const int Limit = 100 * 1024 * 1024;
 
-    private sealed record ReleaseAsset(Version Version, Uri Url, long Size, byte[] Digest);
+    private sealed record ReleaseAsset(Version Version, Uri Url, long Size, byte[] Digest, string Notes = "");
     private sealed class ParentExitSignal : WaitHandle
     {
         internal ParentExitSignal(Process parent) => SafeWaitHandle = new SafeWaitHandle(parent.Handle, ownsHandle: false);
@@ -27,7 +27,7 @@ internal static class UpdateWorker
 
     internal const int ReleaseChanged = 2, InstallDeferred = 3;
 
-    internal static int Check()
+    internal static int Check(bool notes = false)
     {
         try
         {
@@ -39,7 +39,9 @@ internal static class UpdateWorker
             if (asset is not null)
             {
                 var version = asset.Version;
-                Console.WriteLine(version.ToString(version.Revision > 0 ? 4 : version.Build > 0 ? 3 : 2));
+                if (notes) Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+                Console.WriteLine(version.ToString(version.Revision > 0 ? 4 : 3));
+                if (notes) Console.Write(asset.Notes);
             }
             return 0;
         }
@@ -185,8 +187,11 @@ internal static class UpdateWorker
             return null;
 
         var assets = release.GetProperty("assets");
-        return FindAsset(assets, tag, next, AssetName) ?? FindAsset(assets, tag, next, LegacyAssetName) ??
+        var asset = FindAsset(assets, tag, next, AssetName) ?? FindAsset(assets, tag, next, LegacyAssetName) ??
             throw new InvalidDataException("The newer release has no compatible, verifiable executable.");
+        string body = release.TryGetProperty("body", out var notes) && notes.ValueKind == JsonValueKind.String
+            ? notes.GetString() ?? "" : "";
+        return asset with { Notes = body[..Math.Min(body.Length, 65536)] };
     }
 
     private static ReleaseAsset? FindAsset(JsonElement assets, string tag, Version version, string name)

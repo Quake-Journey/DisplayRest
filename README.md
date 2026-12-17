@@ -1,6 +1,6 @@
 # PC Rest
 
-[Руководство со скриншотами (DOCX)](Docs/PCRest-1.8.0.ru.docx) · [English user guide (DOCX)](Docs/PCRest-1.8.0.en.docx)
+[Руководство со скриншотами (DOCX)](Docs/PCRest-1.8.1.ru.docx) · [English user guide (DOCX)](Docs/PCRest-1.8.1.en.docx)
 
 ## Пресеты и автоматизация в 1.8.0
 
@@ -50,7 +50,7 @@ PCRest.exe -execute game-profile "Q2PRO-X"
 
 Для отдельного хоткея открой **Игры → Ручное переключение**, выбери монитор и два разных формата, назначь сочетание и нажми **Сохранить**. Бинд чередует форматы в том числе из трея и во время игры. Профиль или EXE для него не требуется.
 
-В **1.6.2** открой **Компьютер → Приостановить автосон**. Паузу можно переключать в окне, в трее или назначенной комбинацией клавиатуры или геймпада. Интервал повтора запроса питания задаётся в секундах, по умолчанию 60. Чёрная заливка OLED работает во время паузы. Команда сна дисплеев, переход ПК в сон и выход из программы снимают паузу. При следующем запуске интервал и бинд сохраняются, пауза выключена.
+**Компьютер → Приостановить автосон**. Включай и снимай паузу в окне, через трей или назначенной комбинацией клавиатуры или геймпада. Начиная с 1.8.1 PC Rest запоминает выбор в реестре или INI и возобновляет паузу после перезапуска, обновления или пробуждения. Чтобы программа запускалась при входе в Windows, отдельно включи автозапуск. При выходе из PC Rest и на время сна запрос питания снимается. Повтор запроса по умолчанию происходит раз в минуту. Чёрная заливка OLED работает во время паузы.
 
 На время паузы PC Rest приостанавливает обычную заставку в текущем сеансе Windows. Её сохранённые настройки и таймер остаются прежними. Если заставка защищена паролем или обнаружена политика организации, в окне появится пояснение. Windows продолжает применять обязательную блокировку сеанса.
 
@@ -81,13 +81,15 @@ PC Rest управляет дисплеями, системным сном и Bl
 
 PC Rest проверяет конфликты со своими действиями, пресетами и глобальными регистрациями Windows. Для `F12` и сочетаний только из модификаторов Windows не предоставляет проверку регистрации. Отдельные приложения могут обрабатывать клавиши напрямую. [Документация RegisterHotKey](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-registerhotkey).
 
-В «Настройках» кнопка «Проверить обновления» ищет стабильный релиз на GitHub и предлагает установить найденную версию. При включённом автообновлении выбери проверку раз в час, раз в 12 часов или раз в сутки (по умолчанию). PC Rest может проверить релиз с открытым окном и автоматически установит его в трее, когда дисплеи включены.
+В **Настройках** выбери частоту проверки стабильных выпусков GitHub раз в час, раз в 12 часов или раз в сутки (по умолчанию). В 1.8.1 опция **Обновлять автоматически** управляет установкой. При включённой опции открытое окно настроек и пауза автосна не мешают установке. Сохрани незавершённые правки и дождись окончания активного пресета. После проверки файла PC Rest перезапустится в трее.
+
+Если опция выключена, появится окно с описанием изменений. Выбери **Обновить** или **Отложить обновление**. Закрытие окна тоже откладывает напоминание об этой версии на выбранный интервал. Кнопка **Проверить обновления** позволяет вернуться к предложению раньше.
 
 На любом действии или пресете нажми «Назначить», удержи нужные кнопки одного геймпада и отпусти их. Например, `D-pad ↓ + Start` (`Options` на DualShock и DualSense) можно назначить на «Отключить геймпады». В строке хранится одно назначение. Геймпад работает и в трее. PC Rest проверяет совпадения между своими назначениями, а игры могут одновременно получать те же кнопки. [Raw Input](https://learn.microsoft.com/en-us/windows/win32/inputdev/raw-input), [XInput](https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput).
 
 ## Сборка / Build
 
-Для выпуска 1.8.0 приложи к тегу `v1.8.0` три отдельных файла с исходными именами — `PCRest.exe`, `PCRest-1.8.0.ru.docx`, `PCRest-1.8.0.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
+Для выпуска 1.8.1 приложи к тегу `v1.8.1` три отдельных файла с исходными именами — `PCRest.exe`, `PCRest-1.8.1.ru.docx`, `PCRest-1.8.1.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
 
 Понадобятся Windows x64, .NET SDK 10 и инструменты Visual Studio 2022 с компонентом «Разработка классических приложений на C++». Готовый Native AOT EXE запускается без установки.
 
@@ -103,7 +105,7 @@ dotnet publish -c Release -o release
 
 ### Presets and automation in 1.8.0
 
-Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens the separate [English DOCX guide](Docs/PCRest-1.8.0.en.docx) when English is selected. Neither button reserves a hotkey.
+Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens the separate [English DOCX guide](Docs/PCRest-1.8.1.en.docx) when English is selected. Neither button reserves a hotkey.
 
 After an update a separate process downloads missing DOCX guides for that release and verifies file sizes and SHA-256 digests. Help can retry a missing language. For offline use, keep the guide beside PCRest.exe.
 
@@ -151,7 +153,7 @@ Choose a **Mode source** for each game profile and independently for manual swit
 
 For an independent hotkey, open **Games → Manual switching**, choose a monitor and two different formats, assign a binding and save. This toggles the formats from the tray or during a game without an application profile.
 
-In **1.6.2**, open **Computer → Pause automatic sleep**. Toggle the pause in the window, from the tray, or with a keyboard or gamepad shortcut. The power request repeats every 60 seconds by default. The OLED black screen remains available. Putting the displays or PC to sleep, or exiting PC Rest, ends the pause. The interval and shortcut are saved. Each launch starts with the pause off.
+Open **Computer → Pause automatic sleep**. Toggle the pause in the window, from the tray, or with a keyboard or gamepad shortcut. Starting with 1.8.1, PC Rest saves your choice in the registry or INI and resumes the pause after restarting, updating or waking. Enable Windows startup separately if you want PC Rest to run at sign-in. PC Rest releases the power request on exit and during sleep. The request repeats every 60 seconds by default. The OLED black screen remains available.
 
 PC Rest temporarily pauses the regular screen saver for the current Windows session and restores it when the pause ends. Its saved settings and timeout are preserved. The window shows when a password-protected screen saver or an organization’s policy applies. Windows continues to enforce session locking.
 
@@ -173,7 +175,9 @@ In version 1.5, open **Displays → Display output** to see how many screens are
 
 Under **Gamepads → Gamepad as mouse**, assign a shortcut to toggle pointer control. Move the right stick to point, use RT/R2 for left click or drag and LT/L2 for right click. When a trigger belongs to a chord, tapping the trigger alone clicks and pressing the complete chord runs the shortcut. A drag keeps control until the trigger is released. Single-trigger shortcuts work with mouse mode off, and the mouse mode toggle itself works in either mode. XInput, DualShock 4 and DualSense are supported.
 
-In **Settings**, **Check for updates** looks for a stable GitHub release and asks before installing it. Automatic checks can run every hour, every 12 hours, or daily (the default). Automatic installation runs in the tray with the displays on.
+In **Settings**, choose how often to check GitHub for stable releases. Checks run hourly, every 12 hours or daily (the default). In 1.8.1, **Update automatically** controls installation. When enabled, updates work with Settings open and automatic sleep paused. Save any edits and let active presets finish. PC Rest verifies the file and restarts in the tray.
+
+When automatic installation is off, PC Rest shows the release notes. Choose **Update** or **Remind me later**. Closing this window also postpones the reminder for that version by the selected interval. **Check for updates** lets you review it sooner.
 
 Open **Screen saver** to enable the Windows screen saver and set its idle timeout in minutes or h:mm:ss. **Black screen** covers all displays in black and hides the pointer. Activate it from the tab, a shortcut, or a preset. Press the shortcut again, press Esc, or click to return.
 

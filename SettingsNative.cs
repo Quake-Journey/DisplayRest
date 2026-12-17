@@ -65,6 +65,8 @@ internal static partial class WindowsNative
     [DllImport("user32.dll")]
     internal static extern bool EnableWindow(nint window, bool enabled);
     [DllImport("user32.dll")]
+    internal static extern bool IsWindowEnabled(nint window);
+    [DllImport("user32.dll")]
     internal static extern bool InvalidateRect(nint window, nint rect, bool erase);
     [DllImport("user32.dll")]
     internal static extern nint BeginPaint(nint window, out Paint paint);
