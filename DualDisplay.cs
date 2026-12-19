@@ -172,21 +172,21 @@ internal static unsafe class DualDisplay
     {
         private readonly NvidiaDdc.Port? _port;
         private readonly int _gx45Bank;
-        private nint _handle;
+        private nint? _handle;
         internal Channel(Device d)
         {
             _gx45Bank = d.Gx45Bank;
             _port = d.Port;
             if (_port == null && MonitorModeCache.PortMask(d.Key) is uint mask)
                 _port = NvidiaDdc.OpenOutput(d, mask) ?? throw new RestUnavailableException("LaunchDisconnected");
-            if (_port == null && d.UniqueSource) _handle = PhysicalHandle(d.Source);
-            if (_port == null && _handle == 0) throw new RestUnavailableException("LaunchUnsupported");
+            if (_port == null && d.UniqueSource) _handle = PhysicalHandle(d);
+            if (_port == null && !_handle.HasValue) throw new RestUnavailableException("LaunchUnsupported");
         }
 
         private int Read()
         {
             if (_port != null) return _port.Read();
-            if (GetVCPFeatureAndVCPFeatureReply(_handle, 0xB1, 0, out uint current, out _) && current <= ushort.MaxValue) return (int)current;
+            if (_handle is { } handle && GetVCPFeatureAndVCPFeatureReply(handle, 0xB1, 0, out uint current, out _) && current <= ushort.MaxValue) return (int)current;
             throw new RestUnavailableException("LaunchNoReply");
         }
         internal void Write(int word)
@@ -195,7 +195,7 @@ internal static unsafe class DualDisplay
             if (_gx45Bank != 0 && word is not (0x2100 or 0x2200))
                 throw new RestUnavailableException("LaunchUnsupported");
             if (_port != null) _port.Write(word);
-            else if (!SetVCPFeature(_handle, 0xB1, (uint)word)) throw new RestUnavailableException("LaunchNoReply");
+            else if (_handle is not { } handle || !SetVCPFeature(handle, 0xB1, (uint)word)) throw new RestUnavailableException("LaunchNoReply");
         }
         internal int Current()
         {
@@ -229,26 +229,61 @@ internal static unsafe class DualDisplay
             if (!result.Contains(current)) throw new RestUnavailableException("LaunchNoReply");
             return new(current, result.ToArray());
         }
-        public void Dispose() { if (_handle != 0) { DestroyPhysicalMonitor(_handle); _handle = 0; } }
+        public void Dispose() { if (_handle is { } handle) { DestroyPhysicalMonitor(handle); _handle = null; } }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    // Both Win32 structures contain WCHAR buffers. ANSI marshalling truncates the
+    // GDI name at the first backslash, before the physical monitor can be opened.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MonitorInfo { internal uint Size; internal WindowsNative.Rect Bounds, Work; internal uint Flags; internal fixed char Name[32]; }
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct Physical { internal nint Handle; internal fixed char Name[128]; }
     private delegate bool EnumProc(nint monitor, nint dc, nint rect, nint context);
-    private static nint PhysicalHandle(string source)
+    private static nint? PhysicalHandle(Device device, StringBuilder? report = null)
     {
-        nint selected = 0;
-        EnumDisplayMonitors(0, 0, (m, _, _, _) =>
+        // The API's success flag determines ownership. A physical handle can be zero.
+        nint? selected = null;
+        bool matched = false;
+        bool enumerated = EnumDisplayMonitors(0, 0, (m, _, _, _) =>
         {
             var info = new MonitorInfo { Size = (uint)sizeof(MonitorInfo) };
-            if (GetMonitorInfoW(m, ref info) && Keys.Equals(source, new string(info.Name)) &&
-                GetNumberOfPhysicalMonitorsFromHMONITOR(m, out uint n) && n == 1 &&
-                GetPhysicalMonitorsFromHMONITOR(m, 1, out var physical)) selected = physical.Handle;
-            return selected == 0;
+            if (!GetMonitorInfoW(m, ref info))
+            {
+                report?.AppendLine($"  GetMonitorInfoW failed (Win32 {Marshal.GetLastWin32Error()}).");
+                return true;
+            }
+            if (!Keys.Equals(device.Source, new string(info.Name))) return true;
+            matched = true;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(m, out uint n))
+                report?.AppendLine($"  Physical monitor count failed (Win32 {Marshal.GetLastWin32Error()}).");
+            else if (n != 1)
+                report?.AppendLine($"  Expected one physical monitor for the selected source, found {n}.");
+            else if (!GetPhysicalMonitorsFromHMONITOR(m, 1, out var physical))
+                report?.AppendLine($"  Physical monitor open failed (Win32 {Marshal.GetLastWin32Error()}).");
+            else
+                selected = physical.Handle;
+            return false;
         }, 0);
-        return selected;
+        if (!matched)
+        {
+            if (!enumerated) report?.AppendLine($"  EnumDisplayMonitors failed (Win32 {Marshal.GetLastWin32Error()}).");
+            else report?.AppendLine("  No GDI monitor matched the selected Windows display source.");
+        }
+        if (selected is not { } handle) return null;
+
+        // Windows can reuse a GDI name during hotplug. Check the current DisplayConfig
+        // route after opening the handle, before sending anything over the cable.
+        bool sameDevice = false;
+        try
+        {
+            sameDevice = device.DevicePath.Length > 0 && WindowsDevices().Any(d =>
+                d.Active && d.UniqueSource && Keys.Equals(d.Source, device.Source) &&
+                Keys.Equals(d.DevicePath, device.DevicePath) && d.Product == device.Product &&
+                d.Path.Target.Adapter.Equals(device.Path.Target.Adapter) && d.Path.Target.Id == device.Path.Target.Id);
+            if (!sameDevice) report?.AppendLine("  Display route changed during lookup. Select the monitor again.");
+            return sameDevice ? handle : null;
+        }
+        finally { if (!sameDevice) DestroyPhysicalMonitor(handle); }
     }
 
     internal static void ReadDdcInformation(Device device, StringBuilder report)
@@ -267,8 +302,7 @@ internal static unsafe class DualDisplay
     private static void ReadMonitorReply(Device device, StringBuilder report)
     {
         var port = device.Port;
-        nint handle = PhysicalHandle(device.Source);
-        if (handle == 0)
+        if (PhysicalHandle(device, report) is not { } handle)
         {
             report.AppendLine("  Windows DDC/CI handle unavailable.");
             if (port != null)
@@ -281,6 +315,7 @@ internal static unsafe class DualDisplay
         {
             try
             {
+                report.AppendLine("  Windows DDC/CI handle opened.");
                 if (GetVCPFeatureAndVCPFeatureReply(handle, 0xDF, 0, out uint version, out _))
                     report.AppendLine($"  MCCS version (VCP DF): 0x{version:X4}");
                 else report.AppendLine($"  VCP DF: no reply (Win32 {Marshal.GetLastWin32Error()}).");
@@ -306,10 +341,10 @@ internal static unsafe class DualDisplay
             report.AppendLine($"    0x{code:X4}  {LaunchProfile.Describe(code, true)}");
     }
     [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string? device, uint index, ref NativeDevice data, uint flags);
-    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint dc, nint clip, EnumProc callback, nint context);
-    [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
-    [DllImport("dxva2.dll")] private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(nint monitor, out uint count);
-    [DllImport("dxva2.dll")] private static extern bool GetPhysicalMonitorsFromHMONITOR(nint monitor, uint count, out Physical physical);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool EnumDisplayMonitors(nint dc, nint clip, EnumProc callback, nint context);
+    [DllImport("user32.dll", SetLastError = true, ExactSpelling = true)] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(nint monitor, out uint count);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetPhysicalMonitorsFromHMONITOR(nint monitor, uint count, out Physical physical);
     [DllImport("dxva2.dll")] private static extern bool DestroyPhysicalMonitor(nint monitor);
     [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetVCPFeatureAndVCPFeatureReply(nint monitor, byte feature, nint type, out uint current, out uint max);
     [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetCapabilitiesStringLength(nint monitor, out uint length);

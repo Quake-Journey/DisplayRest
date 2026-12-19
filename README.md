@@ -1,6 +1,6 @@
 # PC Rest
 
-[Руководство со скриншотами (DOCX)](Docs/PCRest-1.8.1.ru.docx) · [English user guide (DOCX)](Docs/PCRest-1.8.1.en.docx)
+[Руководство со скриншотами (DOCX)](Docs/PCRest-1.8.2.ru.docx) · [English user guide (DOCX)](Docs/PCRest-1.8.2.en.docx)
 
 ## Пресеты и автоматизация в 1.8.0
 
@@ -46,6 +46,8 @@ PCRest.exe -execute game-profile "Q2PRO-X"
 
 На вкладке **Игры** выбери монитор, режимы **При запуске** и **После выхода**, укажи EXE и сохрани профиль. Для нового профиля PC Rest выбирает текущий основной монитор Windows. Игра запускается после подтверждения запрошенного режима. Когда игра и её дочерние процессы завершатся, PC Rest вернёт выбранный режим. Для игр с отдельным клиентом указывай EXE самой игры. Количество профилей не ограничено. Для каждого можно назначить сочетание клавиатуры или геймпада и создать ярлык на рабочем столе.
 
+В **1.8.2** исправлен поиск физического монитора через Windows DDC/CI. Если для LG 39GX950B сохранился только список драйвера из старой версии, PC Rest один раз повторит поиск аппаратных форматов при выборе монитора. В **Игры → Ручное переключение** выбери **Dual Modes · монитор**. Если монитор предлагает оба формата, можно переключать полную ширину и 16:9 при одинаковой частоте 165 Гц. Если список пуст, нажми **Обновить** и проверь ответ в **Настройки → Диагностика → Опросить монитор**.
+
 **Источник режимов** задаётся для игрового профиля и отдельно для ручного переключения. Если PC Rest распознаёт протокол монитора и считывает его форматы, по умолчанию выбран **Dual Modes · монитор**. На LG UltraGear 39GX950B это даёт доступ к аппаратным форматам 165/330 Гц по видеокабелю. Источник **Windows · драйвер** показывает разрешения и доступные для каждого из них частоты. PC Rest применяет и проверяет такие режимы через Windows. Если прямое управление недоступно, автоматически выбирается драйвер.
 
 Для отдельного хоткея открой **Игры → Ручное переключение**, выбери монитор и два разных формата, назначь сочетание и нажми **Сохранить**. Бинд чередует форматы в том числе из трея и во время игры. Профиль или EXE для него не требуется.
@@ -89,7 +91,7 @@ PC Rest проверяет конфликты со своими действия
 
 ## Сборка / Build
 
-Для выпуска 1.8.1 приложи к тегу `v1.8.1` три отдельных файла с исходными именами — `PCRest.exe`, `PCRest-1.8.1.ru.docx`, `PCRest-1.8.1.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
+Для выпуска 1.8.2 приложи к тегу `v1.8.2` три отдельных файла с исходными именами — `PCRest.exe`, `PCRest-1.8.2.ru.docx`, `PCRest-1.8.2.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
 
 Понадобятся Windows x64, .NET SDK 10 и инструменты Visual Studio 2022 с компонентом «Разработка классических приложений на C++». Готовый Native AOT EXE запускается без установки.
 
@@ -105,7 +107,7 @@ dotnet publish -c Release -o release
 
 ### Presets and automation in 1.8.0
 
-Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens the separate [English DOCX guide](Docs/PCRest-1.8.1.en.docx) when English is selected. Neither button reserves a hotkey.
+Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens the separate [English DOCX guide](Docs/PCRest-1.8.2.en.docx) when English is selected. Neither button reserves a hotkey.
 
 After an update a separate process downloads missing DOCX guides for that release and verifies file sizes and SHA-256 digests. Help can retry a missing language. For offline use, keep the guide beside PCRest.exe.
 
@@ -148,6 +150,8 @@ PCRest.exe -execute game-profile "Q2PRO-X"
 On the **Games** tab, select the profile and click **Desktop shortcut**. PC Rest fills in its executable path and the profile name. Hover over the button to see the command for that profile. To launch from a game server browser, point it to PCRest.exe and paste the text from **Arguments** into its launch arguments. Click **Copy** to copy that text to the clipboard. Names are case-insensitive. After renaming a profile, recreate its name-based shortcut.
 
 Open **Games**, select a monitor, choose its launch and return modes, then enter or browse for the application EXE. New profiles start with the current Windows primary monitor. PC Rest verifies the requested mode before launching and restores the selected return mode when the application and its children exit. For games that use an external client, select the game executable. Create as many profiles as needed, each with its own keyboard or controller binding and optional desktop shortcut.
+
+**1.8.2** fixes physical monitor lookup through Windows DDC/CI. When an older version cached only driver modes for an LG 39GX950B on this path, PC Rest retries hardware discovery once on selection. Open **Games → Manual switching** and choose **Dual Modes · monitor**. If the panel reports both formats, you can select Full width and 16:9 at the same 165 Hz. If the monitor source is missing, click **Refresh** and check **Settings → Diagnostics → Query monitor**.
 
 Choose a **Mode source** for each game profile and independently for manual switching. **Dual Modes · monitor** is the default when PC Rest recognizes the monitor protocol and reads its formats. On the LG UltraGear 39GX950B it controls the 165/330 Hz hardware formats over the video cable. **Windows · driver** lists resolutions and their available refresh rates, then applies and verifies your selections through Windows. PC Rest selects the driver automatically when direct control is unavailable.
 

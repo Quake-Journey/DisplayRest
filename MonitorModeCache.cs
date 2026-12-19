@@ -9,7 +9,8 @@ using System.Threading.Tasks;
 
 namespace DisplayRest;
 
-internal sealed record SavedMonitorModes(FormatCatalog[] Catalogs, bool Complete, string? WindowsId = null, string? MonitorKey = null);
+internal sealed record SavedMonitorModes(FormatCatalog[] Catalogs, bool Complete, string? WindowsId = null,
+    string? MonitorKey = null, bool WindowsDdcChecked = false);
 
 internal static class MonitorModeCache
 {
@@ -125,7 +126,7 @@ internal static class MonitorModeCache
                 if (_devices != null && (!refresh || !_devices.IsCompleted)) return _devices;
                 var devices = DualDisplay.WindowsDevices().Select(d => Restore(d, stored)).ToArray();
                 foreach (var device in devices)
-                    if (device.StoredId is { } id && stored![id] is { Complete: true } saved && Valid(saved))
+                    if (device.Active && device.StoredId is { } id && stored![id] is { } saved && Valid(saved) && CanReuse(device, saved))
                         Catalogs.TryAdd((scope, id), Task.FromResult(new Snapshot(saved.Catalogs)));
                 if (!devices.Any(d => d.StoredId == null && d.Active)) return _devices = Task.FromResult(devices);
 
@@ -150,6 +151,10 @@ internal static class MonitorModeCache
 
     private static Task<Snapshot> Request(DualDisplay.Device device, ProfileLocation scope, bool refresh)
     {
+        // A cloned GDI source cannot be probed safely. Do not cache that temporary
+        // condition as a finished query after Windows returns to a unique route.
+        if (!device.UniqueSource && UsesWindowsDdc(device))
+            return Task.FromResult(new Snapshot([], new RestUnavailableException("ModeCloned")));
         string id = Identity(device);
         lock (Gate)
         {
@@ -182,6 +187,15 @@ internal static class MonitorModeCache
         catalogs.All(c => c?.Current.Valid == true && c.Modes is { Length: > 0 } &&
             c.Modes.Contains(c.Current) && c.Modes.All(m => m.Valid && m.Source == c.Source));
 
+    private static bool UsesWindowsDdc(DualDisplay.Device device) =>
+        device.Gx39 && device.Port == null && PortMask(device.Key) == null;
+
+    // Up to 1.8.1 a failed Windows handle lookup could be saved as a complete
+    // driver-only list. Retry once on selection, even if DDC is still unavailable.
+    private static bool CanReuse(DualDisplay.Device device, SavedMonitorModes? saved) =>
+        saved is { Complete: true } && (saved.WindowsDdcChecked || !UsesWindowsDdc(device) ||
+            saved.Catalogs.Any(c => c.Source == FormatSource.Monitor));
+
     private static SavedMonitorModes? Saved(string id)
     {
         var stored = ProfileStore.Read().Settings.MonitorModes;
@@ -210,7 +224,7 @@ internal static class MonitorModeCache
                 var stored = Saved(id);
                 if (stored != null && known.Length == 0) known = stored.Catalogs;
                 var driver = known.FirstOrDefault(c => c.Source == FormatSource.Windows);
-                if (!refresh && (stored?.Complete == true || (driverOnly && driver != null)))
+                if (!refresh && (CanReuse(device, stored) || (driverOnly && driver != null)))
                 {
                     if (stored != null && stored.WindowsId == null) Store(scope, id, device, stored);
                     return new(known);
@@ -220,7 +234,8 @@ internal static class MonitorModeCache
                 if (known.Any(c => !fresh.Any(f => f.Source == c.Source)))
                     return new(known, new RestUnavailableException("ModeRefreshIncomplete"));
                 known = fresh;
-                Store(scope, id, device, new(fresh, !driverOnly || !device.Gx39));
+                Store(scope, id, device, new(fresh, !driverOnly || !device.Gx39,
+                    WindowsDdcChecked: !driverOnly && device.UniqueSource && UsesWindowsDdc(device)));
                 return new(fresh);
             }
             finally { mutex.ReleaseMutex(); }
@@ -239,7 +254,7 @@ internal static class MonitorModeCache
         var saved = stored?.Catalogs.FirstOrDefault(c => c.Source == source);
         if (saved == null)
         {
-            if (stored?.Complete == true) throw new RestUnavailableException("LaunchUnavailable");
+            if (CanReuse(device, stored)) throw new RestUnavailableException("LaunchUnavailable");
             var snapshot = Read(device, ProfileStore.Location, id, false, null, source == FormatSource.Windows);
             saved = snapshot.Catalogs.FirstOrDefault(c => c.Source == source)
                 ?? throw snapshot.Error ?? new RestUnavailableException("LaunchUnavailable");
