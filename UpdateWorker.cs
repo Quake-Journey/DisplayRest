@@ -251,7 +251,10 @@ internal static class UpdateWorker
             if (document)
             {
                 using var file = File.OpenRead(stage);
-                if (file.ReadByte() != 'P' || file.ReadByte() != 'K') throw new InvalidDataException();
+                var header = new byte[5];
+                file.ReadExactly(header);
+                if (UserGuide.Format == GuideFormat.Pdf ? !header.AsSpan().SequenceEqual("%PDF-"u8) :
+                    !header.AsSpan(0, 4).SequenceEqual("PK\x03\x04"u8)) throw new InvalidDataException();
                 return;
             }
             var info = FileVersionInfo.GetVersionInfo(stage);

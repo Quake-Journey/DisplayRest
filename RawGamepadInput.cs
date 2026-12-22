@@ -115,7 +115,27 @@ internal sealed unsafe class RawGamepadInput
         };
     }
 
-    private sealed class Controller(byte[] descriptor, bool playStation, int hatMin, int hatMax, int usageCapacity)
+    // Bluetooth may switch to a vendor-defined report when a game or the optional
+    // battery reader requests it. Windows' generic HID parser only decodes report 1.
+    internal static bool Extended(uint product, ReadOnlySpan<byte> report, out GamepadButtons buttons, out byte x, out byte y)
+    {
+        buttons = 0;
+        x = y = 0;
+        if (report.Length < 78 || !PadCharge.IsSony(0x054C, product)) return false;
+        bool sense = PadCharge.DualSense(product);
+        if (report[0] != (sense ? 0x31 : 0x11)) return false;
+        var state = report[(sense ? 2 : 3)..];
+        x = state[2];
+        y = state[3];
+        var keys = state[(sense ? 7 : 4)..];
+        buttons = Directions(keys[0] & 15, 0, 7);
+        int flags = (keys[0] >> 4) | (keys[1] << 4) | (keys[2] << 12);
+        for (int i = 0; i < (sense ? 15 : 14); i++)
+            if ((flags & (1 << i)) != 0) buttons |= Button(true, i + 1);
+        return true;
+    }
+
+    private sealed class Controller(byte[] descriptor, uint sonyProduct, int hatMin, int hatMax, int usageCapacity)
     {
         internal readonly GamepadGesture Gesture = new();
         private readonly ushort[] _usages = new ushort[usageCapacity];
@@ -125,8 +145,13 @@ internal sealed unsafe class RawGamepadInput
 
         internal void ReadPointer(byte* report, uint bytes, GamepadMouse mouse)
         {
-            if (!playStation)
+            if (sonyProduct == 0)
                 return;
+            if (Extended(sonyProduct, new ReadOnlySpan<byte>(report, (int)bytes), out _, out byte rx, out byte ry))
+            {
+                mouse.Sample(Gesture.Pointer, (rx - 127.5) / 127.5, (ry - 127.5) / 127.5, Buttons);
+                return;
+            }
             // DualShock 4 and DualSense expose the right stick as unsigned 8-bit Z and Rz.
             fixed (byte* data = descriptor)
             {
@@ -166,7 +191,7 @@ internal sealed unsafe class RawGamepadInput
                 var caps = new ValueCaps();
                 bool hasRange = HidP_GetSpecificValueCaps(0, DesktopPage, 0, Hat, &caps, ref hats, data) == HidSuccess &&
                     (long)caps.Max - caps.Min is 3 or 7;
-                bool sony = info.Vendor == 0x054C && info.Product is 0x05C4 or 0x09CC or 0x0BA0 or 0x0CE6 or 0x0DF2;
+                uint sony = PadCharge.IsSony(info.Vendor, info.Product) ? info.Product : 0;
                 return new Controller(descriptor, sony, hasRange ? caps.Min : 0, hasRange ? caps.Max : 7, (int)capacity);
             }
         }
@@ -174,6 +199,12 @@ internal sealed unsafe class RawGamepadInput
         internal bool Read(byte* report, uint bytes)
         {
             var before = Buttons;
+            if (Extended(sonyProduct, new ReadOnlySpan<byte>(report, (int)bytes), out var extended, out _, out _))
+            {
+                _buttons = extended;
+                _directions = 0;
+                return Buttons != before;
+            }
             fixed (byte* data = descriptor)
             fixed (ushort* usages = _usages)
             {
@@ -182,7 +213,7 @@ internal sealed unsafe class RawGamepadInput
                 {
                     _buttons = GamepadButtons.None;
                     for (int i = 0; i < count; i++)
-                        _buttons |= Button(playStation, usages[i]);
+                        _buttons |= Button(sonyProduct != 0, usages[i]);
                 }
                 if (HidP_GetUsageValue(0, DesktopPage, 0, Hat, out uint position, data, report, bytes) == HidSuccess)
                     _directions = Directions(unchecked((int)position), hatMin, hatMax);
@@ -191,24 +222,59 @@ internal sealed unsafe class RawGamepadInput
         }
     }
 
-    private static bool IsXInput(nint device)
+    internal static List<(nint Id, uint Product, string Path)> SonyDevices()
+    {
+        var result = new List<(nint, uint, string)>();
+        uint count = 0, size = (uint)sizeof(DeviceListItem);
+        if (GetRawInputDeviceList(null, ref count, size) != 0 || count == 0 || count > 4096) return result;
+        var entries = new DeviceListItem[count];
+        fixed (DeviceListItem* list = entries)
+        {
+            uint length = GetRawInputDeviceList(list, ref count, size);
+            if (length > entries.Length) return result; // Device list changed during enumeration.
+            for (int i = 0; i < length; i++)
+            {
+                if (list[i].Type != HidType) continue;
+                var id = list[i].Device;
+                uint bytes = (uint)sizeof(DeviceInfo);
+                var info = new DeviceInfo { Size = bytes };
+                if (GetRawInputDeviceInfo(id, 0x2000000B, &info, ref bytes) == uint.MaxValue ||
+                    info.Type != HidType || info.Page != DesktopPage || info.Usage is not (4 or 5) ||
+                    !PadCharge.IsSony(info.Vendor, info.Product)) continue;
+                string path = DeviceName(id);
+                if (path.Length > 0 && !path.Contains("IG_", StringComparison.OrdinalIgnoreCase))
+                    result.Add((id, info.Product, path));
+            }
+        }
+        return result;
+    }
+
+    private static bool IsXInput(nint device) => DeviceName(device).Contains("IG_", StringComparison.OrdinalIgnoreCase);
+
+    private static string DeviceName(nint device)
     {
         const uint readName = 0x20000007;
         uint chars = 0;
         if (GetRawInputDeviceInfo(device, readName, null, ref chars) != 0 || chars is 0 or > 2048)
-            return false;
+            return "";
         int capacity = (int)chars;
         var name = stackalloc char[capacity];
         uint copied = GetRawInputDeviceInfo(device, readName, name, ref chars);
         if (copied is 0 or uint.MaxValue)
-            return false;
+            return "";
         var path = new ReadOnlySpan<char>(name, capacity);
         int end = path.IndexOf('\0');
-        return (end >= 0 ? path[..end] : path).Contains("IG_", StringComparison.OrdinalIgnoreCase);
+        return new string(end >= 0 ? path[..end] : path);
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RawDevice { internal ushort Page, Usage; internal uint Flags; internal nint Window; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DeviceListItem { internal nint Device; internal uint Type; }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetRawInputDeviceList(DeviceListItem* list, ref uint count, uint size);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RawHeader { internal uint Type, Size; internal nint Device, WParam; }
@@ -220,6 +286,8 @@ internal sealed unsafe class RawGamepadInput
         [FieldOffset(4)] internal uint Type;
         [FieldOffset(8)] internal uint Vendor;
         [FieldOffset(12)] internal uint Product;
+        [FieldOffset(20)] internal ushort Page;
+        [FieldOffset(22)] internal ushort Usage;
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 72)]

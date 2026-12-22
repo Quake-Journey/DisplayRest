@@ -62,7 +62,11 @@ internal sealed partial class App
         }
         if (args is ["--launch-profile" or "--toggle-monitor", _])
             return LaunchProfile.Run(args);
-        if (args is ["--fetch-help", "ru" or "en" or "all"]) return UpdateWorker.FetchHelp(args[1]);
+        if (args is ["--fetch-help", "ru" or "en" or "all"] or ["--fetch-help", "ru" or "en" or "all", "pdf" or "docx"])
+        {
+            UserGuide.Format = args.Length == 3 && args[2] == "docx" ? GuideFormat.Docx : GuideFormat.Pdf;
+            return UpdateWorker.FetchHelp(args[1]);
+        }
         if (args is ["--check-update"] or ["--check-update", "--notes"])
             return UpdateWorker.Check(notes: args.Length == 2);
         if (args.Length != 0 && args[0] == "--update-worker")
@@ -109,6 +113,7 @@ internal sealed partial class App
         }
 
         UiText.Use(_settings.Language);
+        UserGuide.Format = _settings.HelpFormat;
         if (command != null && command.Resolve(_settings) == null) return command.Error(2);
         _taskbarIdSet = SetCurrentProcessExplicitAppUserModelID(AppId) == 0;
         try
@@ -135,6 +140,7 @@ internal sealed partial class App
 
             _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
             TrayIcon(0);
+            if (_settings.TrayBattery is { Style: not BatteryStyle.Off }) ConfigureBattery();
             var openWait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Post(ShowDuplicateWarning), null, Timeout.Infinite, false);
             var exitWait = ThreadPool.RegisterWaitForSingleObject(exit, (_, _) => Post(Exit), null, Timeout.Infinite, false);
             try
@@ -166,6 +172,7 @@ internal sealed partial class App
                 _updates?.Dispose();
                 CloseBlackScreen();
                 DestroySettingsWindow();
+                KillTimer(_host.Handle, BatteryTimer);
                 TrayIcon(2);
             }
             return 0;
@@ -194,6 +201,9 @@ internal sealed partial class App
                 if (_window == null && _presetCancellation == null)
                     GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 return 0;
+            case TimerMessage when wParam == BatteryTimer:
+                ReadBattery();
+                return 0;
             case TimerMessage when wParam == 7:
                 PollApplications();
                 return 0;
@@ -205,6 +215,7 @@ internal sealed partial class App
             case TimerMessage when wParam == 6:
                 KillTimer(window, 6);
                 MonitorModeCache.DiscoverConnected();
+                ReadBattery();
                 return 0;
             case ProcessActions:
                 while (!_exitRequested && _messages.TryDequeue(out var action))
@@ -249,6 +260,7 @@ internal sealed partial class App
 
     private void TrayIcon(uint operation)
     {
+        nint custom = operation == 2 ? 0 : _chargeIcon?.Create() ?? 0;
         var data = new NotifyIconData
         {
             Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NotifyIconData>(),
@@ -256,10 +268,11 @@ internal sealed partial class App
             Id = 1,
             Flags = 7, // callback, icon, tooltip
             Callback = TrayCallback,
-            Icon = NativeWindow.Icon,
-            Tip = Name
+            Icon = custom != 0 ? custom : NativeWindow.Icon,
+            Tip = _trayTip
         };
-        ShellNotifyIcon(operation, ref data);
+        try { ShellNotifyIcon(operation, ref data); }
+        finally { if (custom != 0) ChargeIcon.DestroyIcon(custom); }
     }
 
     private void ShowActionFailure(string message)
@@ -491,6 +504,7 @@ internal sealed partial class App
             if (_updates is not null)
                 _window.ShowUpdateStatus(_updates.Status);
             ApplyTaskbarMenu();
+            _window.SetBatteryStatus(_batteryStatus);
             _window.Show();
         }
         catch (Win32Exception error)
@@ -631,11 +645,14 @@ internal sealed partial class App
 
     private void UpdateSettings(UserSettings settings)
     {
+        UserGuide.Format = settings.HelpFormat;
         bool languageChanged = settings.Language != _settings.Language;
         bool enableAutomatic = settings.AutoUpdate && !_settings.AutoUpdate;
         bool updatesChanged = settings.AutoUpdate != _settings.AutoUpdate || settings.UpdateIntervalHours != _settings.UpdateIntervalHours;
         bool applicationsChanged = settings.CpuApplications != _settings.CpuApplications;
+        bool batteryChanged = settings.TrayBattery != _settings.TrayBattery;
         _settings = settings;
+        if (batteryChanged || (languageChanged && _batteryOptions != null)) ConfigureBattery();
         if (applicationsChanged)
         {
             _watchError = null;

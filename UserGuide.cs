@@ -4,15 +4,24 @@ using System.IO;
 
 namespace DisplayRest;
 
+internal enum GuideFormat { Pdf, Docx }
+
 internal static class UserGuide
 {
     internal static readonly Version Version = typeof(App).Assembly.GetName().Version!;
     internal static readonly string Release = Version.ToString(3);
-    internal static string Name(string locale) => $"PCRest-{Release}.{locale}.docx";
-    internal static string Local(string locale) => Path.Combine(AppContext.BaseDirectory, Name(locale));
-    internal static string Cache(string locale) => Path.Combine(UserSettings.Folder, "Help", Name(locale));
-    internal static string? Find(string locale) => File.Exists(Local(locale)) ? Local(locale) :
-        File.Exists(Cache(locale)) ? Cache(locale) : null;
+    internal static GuideFormat Format { get; set; }
+    internal static string Extension(GuideFormat format) => format == GuideFormat.Docx ? "docx" : "pdf";
+    internal static string Name(string locale, GuideFormat? format = null) => $"PCRest-{Release}.{locale}.{Extension(format ?? Format)}";
+    internal static string Local(string locale, GuideFormat? format = null) => Path.Combine(AppContext.BaseDirectory, Name(locale, format));
+    internal static string Cache(string locale, GuideFormat? format = null) => Path.Combine(UserSettings.Folder, "Help", Name(locale, format));
+    internal static string? Find(string locale, GuideFormat? format = null)
+    {
+        string local = Local(locale, format);
+        if (File.Exists(local)) return local;
+        string cache = Cache(locale, format);
+        return File.Exists(cache) ? cache : null;
+    }
 
     internal static void AfterUpdate()
     {
@@ -23,5 +32,5 @@ internal static class UserGuide
     }
 
     internal static Process Fetch(string locale) =>
-        Process.Start(AutomaticUpdate.StartInfo(Environment.ProcessPath!, "--fetch-help", locale)) ?? throw new IOException();
+        Process.Start(AutomaticUpdate.StartInfo(Environment.ProcessPath!, "--fetch-help", locale, Extension(Format))) ?? throw new IOException();
 }

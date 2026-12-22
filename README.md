@@ -1,10 +1,18 @@
 # PC Rest
 
-[Руководство со скриншотами (DOCX)](Docs/PCRest-1.8.2.ru.docx) · [English user guide (DOCX)](Docs/PCRest-1.8.2.en.docx)
+[Руководство (PDF)](Docs/PCRest-1.8.3.ru.pdf) · [English guide (PDF)](Docs/PCRest-1.8.3.en.pdf) · [DOCX на русском](Docs/PCRest-1.8.3.ru.docx) · [English DOCX](Docs/PCRest-1.8.3.en.docx)
+
+## Заряд геймпада и справка в 1.8.3
+
+В **Геймпады → Заряд в трее** выбери вид значка. По умолчанию остаётся обычный значок PC Rest и опрос заряда выключен. Для DualSense, DualSense Edge и DualShock 4 можно показывать примерный процент или шкалу. Для Xbox предусмотрена шкала из четырёх состояний по данным [XInput](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_battery_information). Если геймпад или драйвер не передаёт заряд, остаётся стандартный значок.
+
+Можно оставить показания только в подсказке, задать интервал от 5 до 60 секунд, выбрать самый низкий заряд, чередование, семейство или номер Xbox. Красная подсветка срабатывает на выбранном пороге PlayStation или низком уровне Xbox. Голубая обозначает зарядку. Если по Bluetooth у PlayStation показаний нет, попробуй расширенные отчёты. Они могут повлиять на работу игр. Чтобы вернуться к обычному режиму, сними флажок и переподключи геймпад.
+
+В **Настройки → Формат справки** можно выбрать PDF (по умолчанию) или DOCX. Для работы без интернета положи руководство нужной версии рядом с PCRest.exe.
 
 ## Пресеты и автоматизация в 1.8.0
 
-Вверху окна открой **Команды**. Выбери готовый пресет, игровой профиль или добавляй действия по одному. Их можно переставить, задать паузу в миллисекундах (`delay=2000`) и выбрать конкретный экран (его код `display=…` будет подставлен автоматически). Скопируй всю команду для окна «Выполнить», только аргументы для лаунчера или создай ярлык. Кнопка **Справка** открывает отдельный DOCX на языке программы. Горячие клавиши для этих кнопок не резервируются.
+Вверху окна открой **Команды**. Выбери готовый пресет, игровой профиль или добавляй действия по одному. Их можно переставить, задать паузу в миллисекундах (`delay=2000`) и выбрать конкретный экран (его код `display=…` будет подставлен автоматически). Скопируй всю команду для окна «Выполнить», только аргументы для лаунчера или создай ярлык. Кнопка **Справка** открывает отдельное руководство на языке программы. Горячие клавиши для этих кнопок не резервируются.
 
 В **Пресеты → Создать** задай имя и выбери **Изменить шаги**. Выбери действие, укажи параметры и нажми **Добавить в конец**. Чтобы изменить шаг, выдели его в списке и нажми **Заменить выбранный шаг** после правки. Порядок меняют кнопки **Выше** и **Ниже**. Вернись **К пресету** и нажми **Сохранить пресет**. Станут доступны создание ярлыка на рабочем столе и копирование аргументов. После переименования обнови ярлык.
 
@@ -91,7 +99,7 @@ PC Rest проверяет конфликты со своими действия
 
 ## Сборка / Build
 
-Для выпуска 1.8.2 приложи к тегу `v1.8.2` три отдельных файла с исходными именами — `PCRest.exe`, `PCRest-1.8.2.ru.docx`, `PCRest-1.8.2.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
+К выпуску `v1.8.3` приложи пять отдельных файлов с исходными именами — `PCRest.exe`, `PCRest-1.8.3.ru.pdf`, `PCRest-1.8.3.en.pdf`, `PCRest-1.8.3.ru.docx`, `PCRest-1.8.3.en.docx`. После обновления вспомогательный процесс загружает недостающие руководства выбранного формата на обоих языках из того же выпуска с проверкой SHA-256. Кнопка справки может повторить загрузку нужного языка. При отсутствии прав на запись рядом с EXE используется папка `%LOCALAPPDATA%\DisplayRest\Help`.
 
 Понадобятся Windows x64, .NET SDK 10 и инструменты Visual Studio 2022 с компонентом «Разработка классических приложений на C++». Готовый Native AOT EXE запускается без установки.
 
@@ -105,11 +113,17 @@ dotnet publish -c Release -o release
 
 ## English
 
+### Controller battery and help in 1.8.3
+
+Open **Gamepads → Battery in tray**. Monitoring is off by default. Choose a number or gauge for estimated DualSense, DualSense Edge and DualShock 4 charge. The Xbox gauge uses the four levels reported by [XInput](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_battery_information). If a driver or controller provides no reading, PC Rest keeps its standard icon.
+
+You can show readings only in the tooltip, check every 5 to 60 seconds, show the lowest charge, cycle through controllers, or choose a family or Xbox slot. Red indicates low charge and blue means charging. If PlayStation readings are missing over Bluetooth, try extended reports. This can affect game compatibility. To revert, clear the option and reconnect the controller.
+
 ### Presets and automation in 1.8.0
 
-Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens the separate [English DOCX guide](Docs/PCRest-1.8.2.en.docx) when English is selected. Neither button reserves a hotkey.
+Open **Commands** to pick a saved preset, choose a game profile or combine actions. Reorder actions, insert a delay in milliseconds (`delay=2000`) or pick a screen to generate its `display=…` identifier. Copy the full command for Windows Run, copy only the arguments for a launcher or create a shortcut. **Help** opens a separate guide in the app language. Neither button reserves a hotkey.
 
-After an update a separate process downloads missing DOCX guides for that release and verifies file sizes and SHA-256 digests. Help can retry a missing language. For offline use, keep the guide beside PCRest.exe.
+Choose PDF (default) or DOCX in **Settings → Guide format**. After an update a separate process downloads both languages in the selected format for that release and verifies file sizes and SHA-256 digests. Help can retry a missing language. For offline use, keep the guide beside PCRest.exe.
 
 Choose **Presets → New**, enter a name and select **Edit steps**. Configure each action and choose **Append step**. Select a step to replace, remove or move it. Choose **Back to preset → Save preset** to enable the desktop shortcut and copy buttons. Recreate the shortcut if you rename the preset.
 

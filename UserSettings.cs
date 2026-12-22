@@ -114,7 +114,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
     CpuProfile? Cpu = null, Shortcut? CpuShortcut = null, KeyMap[]? KeyMaps = null,
     Shortcut? IdlePauseShortcut = null, int IdleRepeatSeconds = UserSettings.DefaultIdleRepeat, LaunchProfile[]? LaunchProfiles = null,
     FormatToggle[]? FormatToggles = null, Dictionary<string, SavedMonitorModes>? MonitorModes = null,
-    CpuWatch? CpuApplications = null, bool IdlePauseEnabled = false, UpdateReminder? Reminder = null)
+    CpuWatch? CpuApplications = null, bool IdlePauseEnabled = false, UpdateReminder? Reminder = null,
+    BatteryOptions? TrayBattery = null, GuideFormat HelpFormat = GuideFormat.Pdf)
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DisplayRest";
@@ -125,6 +126,8 @@ internal sealed record UserSettings(Shortcut? Shortcut = null, bool WakeByMouse 
 
     internal static UserSettings Validate(UserSettings settings)
     {
+        if (settings.TrayBattery is { Valid: false }) settings = settings with { TrayBattery = null };
+        if (!Enum.IsDefined(settings.HelpFormat)) settings = settings with { HelpFormat = GuideFormat.Pdf };
         if (settings.Launches.Any(p => p is not { Valid: true }) || settings.Launches.Select(p => p.Id).Distinct().Count() != settings.Launches.Length)
             throw new InvalidDataException("Invalid display launch profile.");
         if (settings.Toggles.Any(t => t is not { Valid: true }) ||

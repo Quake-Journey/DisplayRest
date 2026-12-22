@@ -217,16 +217,17 @@ internal sealed partial class MainWindow
     private async void OpenGuide()
     {
         string locale = UiText.Locale;
+        var format = UserGuide.Format;
         try
         {
-            if (UserGuide.Find(locale) == null)
+            if (UserGuide.Find(locale, format) == null)
             {
                 SetStatus("HelpLoading");
                 EnableWindow(_controls[Control.HelpOpen], false);
                 using var process = UserGuide.Fetch(locale);
                 await process.WaitForExitAsync().ConfigureAwait(false);
             }
-            string? path = UserGuide.Find(locale);
+            string? path = UserGuide.Find(locale, format);
             if (path == null) throw new FileNotFoundException();
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
             _post(() => { if (_initialized) Text(Control.Status, ""); });
@@ -235,7 +236,7 @@ internal sealed partial class MainWindow
         {
             _post(() =>
             {
-                if (_initialized) ReportAction(UiText.Get("HelpFailed", UserGuide.Find(locale) ?? UserGuide.Name(locale)), true);
+                if (_initialized) ReportAction(UiText.Get("HelpFailed", UserGuide.Find(locale, format) ?? UserGuide.Name(locale, format)), true);
             });
         }
         finally { _post(() => { if (_initialized) EnableWindow(_controls[Control.HelpOpen], true); }); }

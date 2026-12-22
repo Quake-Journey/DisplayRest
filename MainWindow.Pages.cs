@@ -8,7 +8,7 @@ namespace DisplayRest;
 
 internal sealed partial class MainWindow
 {
-    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle, Diagnostics, Steps, CpuApps, Commands }
+    private enum Page { Displays, Pc, Gamepads, Presets, Settings, Saver, Maps, Launch, Output, Cpu, Cores, Toggle, Diagnostics, Steps, CpuApps, Commands, Battery }
     private static readonly string[] PageKeys = ["TabDisplays", "TabPc", "TabGamepads", "TabPresets", "TabSettings", "TabSaver", "TabMaps", "TabLaunch"];
     private readonly Dictionary<Control, Page> _controlPages = new();
     private Page? _buildingPage;
@@ -20,8 +20,8 @@ internal sealed partial class MainWindow
     private HdrDisplays.Monitor[] _monitors = [];
     private BluetoothGamepads.Controller[] _controllers = [];
 
-    private static Control TabControl(Page page) => page == Page.Commands ? Control.CommandsOpen : Control.TabDisplays + (int)(page switch
-        { Page.Output => Page.Displays, Page.Steps => Page.Presets, Page.Cpu or Page.Cores or Page.CpuApps => Page.Pc, Page.Toggle => Page.Launch, Page.Diagnostics => Page.Settings, _ => page });
+    private Control TabControl(Page page) => page == Page.Commands ? Control.CommandsOpen : Control.TabDisplays + (int)(page switch
+        { Page.Output => Page.Displays, Page.Steps => Page.Presets, Page.Cpu or Page.Cores or Page.CpuApps => Page.Pc, Page.Toggle => Page.Launch, Page.Diagnostics => Page.Settings, Page.Battery => Page.Gamepads, _ => page });
 
     private void CreateNavigation()
     {
@@ -69,7 +69,8 @@ internal sealed partial class MainWindow
     private void CreateGamepadControls()
     {
         _buildingPage = Page.Gamepads;
-        Label(Control.GamepadHeading, 22, 101, 608, 39, Ink, _heading);
+        Label(Control.GamepadHeading, 22, 101, 380, 39, Ink, _heading);
+        Button(Control.BatteryOpen, 409, 102, 221);
         Label(Control.GamepadIntro, 40, 165, 570, 52, Ink, _normal, Panel, wrap: true);
         AddCombo(Control.GamepadPick, 40, 230, 282);
         Button(Control.GamepadRefresh, 331, 223, 108);
@@ -87,16 +88,18 @@ internal sealed partial class MainWindow
         _buildingPage = Page.Settings;
         Label(Control.SettingsHeading, 22, 101, 380, 39, Ink, _heading);
         Button(Control.DiagnosticsOpen, 432, 102, 198);
-        CheckBox(Control.CloseToTray, 40, 165, 545, Panel);
-        CheckBox(Control.StartInTray, 40, 203, 545, Panel);
-        CheckBox(Control.Startup, 40, 241, 545, Panel);
-        CheckBox(Control.AutoUpdate, 40, 279, 545, Panel);
-        Label(Control.UpdateIntervalLabel, 40, 324, 242, 24, Ink, _normal, Panel);
-        AddCombo(Control.UpdateInterval, 288, 318, 322);
-        Button(Control.CheckUpdates, 40, 368, 242);
-        Label(Control.UpdateState, 40, 414, 570, 48, Muted, _small, Panel, wrap: true);
-        Label(Control.StorageLabel, 40, 492, 200, 24, Ink, _medium, Panel);
-        AddCombo(Control.StoragePick, 244, 487, 366);
+        CheckBox(Control.CloseToTray, 40, 158, 545, Panel);
+        CheckBox(Control.StartInTray, 40, 191, 545, Panel);
+        CheckBox(Control.Startup, 40, 224, 545, Panel);
+        CheckBox(Control.AutoUpdate, 40, 257, 545, Panel);
+        Label(Control.UpdateIntervalLabel, 40, 298, 200, 24, Ink, _normal, Panel);
+        AddCombo(Control.UpdateInterval, 244, 292, 366);
+        Button(Control.CheckUpdates, 40, 334, 570);
+        Label(Control.UpdateState, 40, 374, 570, 48, Muted, _small, Panel, wrap: true);
+        Label(Control.HelpFormatLabel, 40, 454, 200, 24, Ink, _medium, Panel);
+        AddCombo(Control.HelpFormatPick, 244, 449, 366);
+        Label(Control.StorageLabel, 40, 494, 200, 24, Ink, _medium, Panel);
+        AddCombo(Control.StoragePick, 244, 489, 366);
         Label(Control.StoragePath, 40, 530, 570, 40, Muted, _small, Panel, wrap: true);
         Button(Control.ProjectLink, 40, 591, 270);
         Button(Control.SettingsExit, 435, 591, 175);
@@ -129,6 +132,11 @@ internal sealed partial class MainWindow
     private void ShowPage(Page page)
     {
         StopCapture();
+        if (page == Page.Battery && !_controls.ContainsKey(Control.BatteryHeading))
+        {
+            CreateBatteryControls();
+            _buildingPage = null;
+        }
         if (page == Page.Commands && !_controls.ContainsKey(Control.CmdKind))
         {
             CreateCommandControls();
@@ -180,13 +188,18 @@ internal sealed partial class MainWindow
             case Page.Launch: Card(146, 250); Card(260, 644); ShortcutField(524); break;
             case Page.Toggle: Card(146, 250); Card(260, 515); ShortcutField(407); break;
             case Page.Saver: Card(146, 327); Card(337, 500); ShortcutField(440); break;
-            case Page.Settings: Card(146, 469); Card(478, 574); break;
+            case Page.Settings: Card(146, 424); Card(434, 574); break;
             case Page.Diagnostics: Card(146, 644); break;
+            case Page.Battery: Card(146, 461); Card(472, 646); break;
         }
     }
 
     private void RenderPages()
     {
+        SetLabels((Control.BatteryOpen, "BatteryOpen"), (Control.HelpFormatLabel, "HelpFormat"));
+        SetTips((Control.BatteryOpen, "BatteryOpenTip"), (Control.HelpFormatLabel, "HelpFormatHint"),
+            (Control.HelpFormatPick, "HelpFormatHint"));
+        FillCombo(Control.HelpFormatPick, ["PDF", "DOCX"], (int)_settings.HelpFormat);
         for (int i = 0; i < PageKeys.Length; i++)
             Text(TabControl((Page)i), UiText.Get(PageKeys[i]));
         SetLabels(
@@ -250,6 +263,7 @@ internal sealed partial class MainWindow
             case Page.Cores: RefreshCorePage(); break;
             case Page.Gamepads: RefreshGamepads(); break;
             case Page.Settings: RefreshStartup(); break;
+            case Page.Battery: RenderBatteryPage(); break;
             case Page.Saver: RefreshSaver(); break;
         }
     }
@@ -389,6 +403,7 @@ internal sealed partial class MainWindow
 
     private bool PageCommand(Control id, uint notification)
     {
+        if (id is >= Control.BatteryOpen and <= Control.BatteryState) return BatteryCommand(id, notification);
         if (id is >= Control.CommandsOpen and <= Control.CmdExplain) return CommandBuilder(id, notification);
         if (id is >= Control.DiagnosticsOpen and <= Control.DiagnosticsProbe && notification == 0)
             return DiagnosticsCommand(id);
@@ -424,6 +439,12 @@ internal sealed partial class MainWindow
         if (id is >= Control.AppsOpen and <= Control.AppsHint) return ApplicationsCommand(id, notification);
         if (PresetCommand(id, notification))
             return true;
+        if (id == Control.HelpFormatPick && notification == 1)
+        {
+            int index = ComboIndex(id);
+            if (index is 0 or 1) Save(_settings with { HelpFormat = (GuideFormat)index });
+            return true;
+        }
         if (id == Control.UpdateInterval && notification == 1)
         {
             int index = ComboIndex(id);

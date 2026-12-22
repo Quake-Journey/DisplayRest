@@ -59,7 +59,11 @@ internal sealed partial class MainWindow : IDisposable
         AppsLimit, AppsValue, AppsUnits, AppsSave, AppsHint,
         CommandsOpen = 600, HelpOpen, CmdHeading, CmdBack, CmdKind, CmdChoice, CmdAdd, CmdDelay,
         CmdHint, CmdList, CmdUp, CmdDown, CmdRemove, CmdClear, CmdFullTitle, CmdFull, CmdCopy,
-        CmdArgs, CmdArgsCopy, CmdName, CmdTitle, CmdLink, CmdExplain
+        CmdArgs, CmdArgsCopy, CmdName, CmdTitle, CmdLink, CmdExplain,
+        HelpFormatLabel = 638, HelpFormatPick,
+        BatteryOpen = 640, BatteryHeading, BatteryBack, BatteryTitle,
+        BatteryStyleLabel, BatteryStylePick, BatterySourceLabel, BatterySourcePick, BatteryIntervalLabel, BatteryInterval,
+        BatteryWarningLabel, BatteryWarning, BatteryEnhanced, BatteryHint, BatteryReadings, BatteryState
     }
 
     private sealed record Notice(string Key, bool Error = false, object? Detail = null);
@@ -534,6 +538,7 @@ internal sealed partial class MainWindow : IDisposable
         Check(Control.StartInTray, _settings.StartInTray);
         Check(Control.AutoUpdate, _settings.AutoUpdate);
         SendMessage(_controls[Control.UpdateInterval], ComboSelect, Array.IndexOf(UpdateHours, _settings.UpdateIntervalHours));
+        SendMessage(_controls[Control.HelpFormatPick], ComboSelect, (int)_settings.HelpFormat);
         Check(Control.MouseWake, _settings.WakeByMouse);
         Check(Control.KeyboardWake, _settings.WakeByKeyboard);
     }
